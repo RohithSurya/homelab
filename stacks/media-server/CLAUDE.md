@@ -215,8 +215,8 @@ Split since 2026-09-25 into a backend-agnostic engine and pluggable **download b
   (from *arr history, retried a few polls since the *arr writes the drop first), `<h>h` or `<ratio>|<h>h`;
   `private-default` (336h) covers anything unmatched. A drop whose rule exceeds its backend's cap
   (`max_seed_hours`, Seedr 48) **waits in the blackhole** — never sent to a backend that would H&R it. A
-  magnet whose indexer matches a rule is private too (magnets carry no private flag). `iptorrents=48h` only
-  while the account is VIP (until 2026-10-25) → `1.0|336h` after.
+  magnet whose indexer matches a rule is private too (magnets carry no private flag). `iptorrents=1.0|336h`
+  since VIP ended 2026-10-25 (it was 48h while VIP).
 - **Staged delivery**: fetches land in `downloads/.incoming/<cat>/<release>` and are moved into the watch
   folder with ONE `rename` only when complete (`deliver`: identical existing dir → keep; different → swap
   whole, never mix). The *arr blackhole scan imports any watch-folder item idle ~30s, so fetching straight
@@ -444,7 +444,7 @@ Non-obvious invariants — preserve these when editing (engine rules in `bridge.
   bridge deleted each private result right after download — a hit-and-run on every grab.
 - **Which private trackers Seedr can serve** (per-tracker H&R rules vs one 48h window, 2026-09-25):
   HD-Space 48h ✅ (enabled, **freeleech-only** — its overall ratio must stay ≥1.0 at all times);
-  IPTorrents 1:1-or-336h but **VIP-exempt** for now ✅ (re-check when VIP ends); RetroToon 72h,
+  IPTorrents 1:1-or-336h (VIP-exempt until 2026-10-25; now seedbox-only, rule `1.0|336h`); RetroToon 72h,
   CZTeam 1:1-or-72h, TorrentHaven 120h (even freeleech) ❌ — **disabled in Prowlarr**; DocsPedia
   unknown, disabled. Longer rules would need re-seed cycles (delete + re-add after 48h for another
   window, within the tracker's 10-day window), which each re-download the torrent — not built.
