@@ -9,7 +9,7 @@ run() { if "$@"; then echo "   ok"; else echo "   FAILED"; fails=$((fails + 1));
 
 step "shell scripts (shellcheck)"
 run docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.10.0 -x -S warning \
-  deploy/*.sh infra/runner/*.sh infra/hosts/*/*.sh stacks/*/post-deploy.sh \
+  deploy/*.sh infra/runner/*.sh infra/hosts/*/*.sh stacks/*/post-deploy.sh stacks/*/pre-up.sh \
   stacks/exposer/caddy/image/geoip stacks/exposer/caddy/image/geoip-entrypoint \
   stacks/langfuse/retention/retention.sh \
   stacks/exposer/crowdsec/hub-refresh
@@ -42,6 +42,18 @@ import json, sys
 svc = json.load(sys.stdin)["services"]
 print(" ".join(n for n, s in svc.items() if not (s.get("logging") or {}).get("options", {}).get("max-size")))')
     if [ -n "$uncapped" ]; then echo "   $s $env: no logging max-size on: $uncapped"; fails=$((fails + 1)); fi
+    # every ghcr.io image prod pulls must exist. Renovate bumps one tag and derived ones follow
+    # (immich: IMMICH_VERSION -> server AND machine-learning:<v>-openvino); v3.4.2 shipped the
+    # server without the -openvino image, CI passed, Renovate merged it, and every deploy failed.
+    if [ "$env" = prod ]; then
+      for img in $(docker compose "${a[@]}" config --format json 2>/dev/null | python3 -c '
+import json, sys
+svc = json.load(sys.stdin)["services"]
+print("\n".join(sorted({s["image"] for s in svc.values() if s.get("image", "").startswith("ghcr.io/") and "build" not in s})))'); do
+        timeout 60 docker manifest inspect "$img" >/dev/null 2>&1 \
+          || { echo "   $s $env: image not found in the registry: $img"; fails=$((fails + 1)); }
+      done
+    fi
     rm -rf "$tmp"
   done
 done
