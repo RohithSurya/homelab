@@ -175,6 +175,10 @@ audiobook and ebook copies of a work are separate **book** rows; root folders ar
   (`check_imports`) skips it (`VIDEO_ARRS`). Supersede stays Radarr-only.
 - **API key** is fixed by env (`Chaptarr__Auth__ApiKey`) from Bitwarden `MEDIA__CHAPTARR_API_KEY`, the
   same value media-bridge's `CHAPTARR_API_KEY` reads -- so a rebuild never changes it.
+- **Login** (env too): `Forms`, `DisabledForLocalAddresses` like Radarr/Prowlarr; the user/password
+  is set in the UI on first visit. `Chaptarr__Server__AllowedHosts` is a Host-header allowlist
+  (`localhost`, `127.0.0.1`, `gluetun`, `10.0.0.64`, the Tailscale IP, `chaptarr.home…`): **a new name
+  for Chaptarr (a Caddy `home` vhost, a different LAN IP) must be added there** or its requests are refused.
 - **Prowlarr**: add Chaptarr as a **Readarr**-type application (`http://localhost:8789` from Prowlarr's
   side -- same netns). Structurally compatible (same `/api/v1/indexer` shape); Chaptarr warns that
   Prowlarr-proxied indexers don't get narrator metadata.
@@ -195,7 +199,12 @@ from the book page at grab time (Prowlarr builds the magnet; the bridge adds its
 Seeders are a fixed 1 (ABB shows none). Tested 2026-11-29 with a throwaway Prowlarr in gluetun's netns:
 search, RSS (empty query = newest 27) and the magnet redirect. **Domain moved** -> put the new one first
 under `links` (Prowlarr reads definitions at start: a deploy recreates it). **EBookBay** (`ebookbay`,
-ABB's sister site) is built into Prowlarr for ebooks.
+ABB's sister site) has a built-in Prowlarr definition that **fails TLS**: ebb.la serves
+audiobookbay.lu's certificate and the definition pins it with `certificates:` -- a Jackett key Prowlarr
+ignores -- so Prowlarr rejects the name mismatch. **`prowlarr-custom/ebookbay-custom.yml`** is that
+definition on plain `http://ebb.la/` (200, no redirect; result links are `http://` too, so the
+built-in's http->https rewrite is gone). Real seed counts, ebook category 7020. Tested 2026-11-29 the
+same way (search "sherlock" -> 5 results; grab -> magnet).
 
 ## Jellyfin: official image on a LinuxServer directory layout
 

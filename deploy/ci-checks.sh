@@ -50,8 +50,20 @@ print(" ".join(n for n, s in svc.items() if not (s.get("logging") or {}).get("op
 import json, sys
 svc = json.load(sys.stdin)["services"]
 print("\n".join(sorted({s["image"] for s in svc.values() if s.get("image", "").startswith("ghcr.io/") and "build" not in s})))'); do
-        timeout 60 docker manifest inspect "$img" >/dev/null 2>&1 \
-          || { echo "   $s $env: image not found in the registry: $img"; fails=$((fails + 1)); }
+        # Only a definite "not found" fails. A registry/network hiccup (429, timeout) is retried and
+        # then just warned about: the first version of this check failed CI on images that existed.
+        err=""
+        for _ in 1 2 3; do
+          if err=$(timeout 60 docker manifest inspect "$img" 2>&1 >/dev/null); then err=""; break; fi
+          sleep 5
+        done
+        if [ -n "$err" ]; then
+          if grep -qiE 'manifest unknown|not found|no such manifest' <<<"$err"; then
+            echo "   $s $env: image not found in the registry: $img"; fails=$((fails + 1))
+          else
+            echo "   $s $env: (warning) could not check $img: $(tail -1 <<<"$err" | cut -c1-120)"
+          fi
+        fi
       done
     fi
     rm -rf "$tmp"

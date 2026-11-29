@@ -75,6 +75,8 @@ services:
       # AudioBook Bay: our own Cardigann definition (Prowlarr dropped ABB in 2023 -- the site 404s
       # its User-Agent). One FILE, not the folder: Custom/ also holds hand-made definitions.
       - ./prowlarr-custom/audiobookbay-custom.yml:/config/Definitions/Custom/audiobookbay-custom.yml:ro
+      # EBook Bay over plain HTTP: ebb.la serves audiobookbay.lu's certificate, which Prowlarr rejects
+      - ./prowlarr-custom/ebookbay-custom.yml:/config/Definitions/Custom/ebookbay-custom.yml:ro
     depends_on:
       gluetun:
         condition: service_healthy
@@ -158,6 +160,14 @@ services:
       - UMASK=002
       - TZ=America/New_York
       - Chaptarr__Auth__ApiKey=${CHAPTARR_API_KEY}   # same key media-bridge uses (Bitwarden)
+      # Login like Radarr/Prowlarr: a form, not needed from local addresses (LAN), needed from anywhere
+      # else (Tailscale included). The username/password are set once in the UI on first visit.
+      - Chaptarr__Auth__Method=Forms
+      - Chaptarr__Auth__Required=DisabledForLocalAddresses
+      # Host-header allowlist (DNS-rebinding guard; Chaptarr warns without one when local addresses
+      # skip the login): Prowlarr (localhost, same netns), media-bridge (gluetun), healthcheck/smoke
+      # (127.0.0.1), LAN, Tailscale, and a future chaptarr.home name. Hosts only, no ports.
+      - Chaptarr__Server__AllowedHosts=localhost,127.0.0.1,gluetun,10.0.0.64,100.110.179.59,chaptarr.home.rosurya.duckdns.org
     volumes:
       - ./chaptarr/config:/config
       - ${DATA_ROOT:-./data}:/data
