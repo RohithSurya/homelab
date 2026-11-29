@@ -46,7 +46,7 @@ gluetun rule, smoke checks, auto-rollback). On the HP the stack lives in **`/srv
 docker compose up -d                              # bring up / apply compose changes
 docker compose up -d --build media-bridge         # rebuild the custom service after editing its .py
 docker compose logs -f media-bridge               # follow its logs ([bridge]/[seedr]/[reaper]/[movierulz]/[tamilmv]/[youtube] tags)
-docker restart prowlarr flaresolverr sonarr radarr chaptarr  # REQUIRED after any gluetun restart (see below)
+docker restart prowlarr flaresolverr sonarr radarr chaptarr shelfmark  # REQUIRED after any gluetun restart (see below)
 ```
 
 There is no build/lint tooling — `media-bridge` is a small Python package run directly
@@ -60,7 +60,7 @@ Secrets come from `.env` (gitignored); see `.env.example` for the required keys.
 ## Architecture: the VPN namespace
 
 `gluetun` (Proton VPN, WireGuard, kill switch) is the network anchor. The **indexer-facing** apps —
-`prowlarr` (9696), `flaresolverr` (8191), `sonarr` (8989), `radarr` (7878), `chaptarr` (8789) — run with
+`prowlarr` (9696), `flaresolverr` (8191), `sonarr` (8989), `radarr` (7878), `chaptarr` (8789), `shelfmark` (8084) — run with
 `network_mode: "service:gluetun"`, so they share gluetun's network namespace and exit IP, and their
 ports are published *on the gluetun service*, not their own. They also `depends_on` gluetun being
 `service_healthy`.
@@ -69,14 +69,14 @@ Consequences that drive most edits here:
 - **Adding a VPN-routed container**: give it `network_mode: "service:gluetun"`,
   `depends_on: gluetun (service_healthy)`, and publish its ports on the gluetun service block.
 - **Restart gotcha**: restarting gluetun recreates its netns and silently breaks every dependent
-  container. After any gluetun restart you MUST `docker restart prowlarr flaresolverr sonarr radarr chaptarr`
+  container. After any gluetun restart you MUST `docker restart prowlarr flaresolverr sonarr radarr chaptarr shelfmark`
   (or `docker compose down && up -d`). `media-bridge` and `jellyfin` are unaffected — and the
   `media-bridge` host-published feeds (movierulz Torznab `8002`, youtube grabber `8003`, tamilmv Torznab `8005`) keep serving,
   since they are published on the host, not on gluetun.
 - **Recreate ≠ restart**: the dependents join gluetun by container ID (`container:<id>`), so after
   gluetun is *recreated* (compose change, image bump) `docker restart` can't fix them — recreate them
   too: `docker compose up -d --force-recreate --no-deps gluetun`, wait for healthy, then
-  `docker compose up -d --force-recreate --no-deps prowlarr flaresolverr sonarr radarr chaptarr`.
+  `docker compose up -d --force-recreate --no-deps prowlarr flaresolverr sonarr radarr chaptarr shelfmark`.
 - **gluetun's built-in HTTP proxy** (`HTTPPROXY=on`, `:8888`, since 2026-09-30) lets off-VPN containers
   make individual requests from the VPN exit IP via `http://gluetun:8888` (tamilmv crawler:
   `TAMILMV_HTTP_PROXY`). Not published on the host — reachable only from docker networks.
@@ -210,6 +210,26 @@ ignores -- so Prowlarr rejects the name mismatch. **`prowlarr-custom/ebookbay-cu
 definition on plain `http://ebb.la/` (200, no redirect; result links are `http://` too, so the
 built-in's http->https rewrite is gone). Real seed counts, ebook category 7020. Tested 2026-11-29 the
 same way (search "sherlock" -> 5 results; grab -> magnet).
+
+## Shelfmark (direct-download ebooks + audiobooks, since 2026-11-29)
+
+`shelfmark` (`ghcr.io/calibrain/shelfmark-lite`, `:8084`, in gluetun's netns) searches by **metadata**
+(Open Library) and downloads from **web mirrors** -- Anna's Archive, LibGen, Z-Library, Welib -- for
+books no torrent carries (the first Chaptarr ebook, *How to Love Better*, had no torrent anywhere,
+2026-11-29). User decision: direct downloads are fine; they go out from the VPN exit IP.
+- **Writes straight into Audiobookshelf's libraries**: ebooks -> `/data/media/ebooks`, audiobooks ->
+  `/data/media/audiobooks`, both `FILE_ORGANIZATION*=organize` with `{Author}/{Title}/{Title}` (the
+  folder-per-book layout ABS reads). Ebooks limited to `epub,pdf` (`SUPPORTED_FORMATS`): the formats ABS
+  syncs reading progress for. Not Chaptarr-tracked: a book fetched here is not "have" in Chaptarr.
+- **Cloudflare**: the lite image has no bundled Chromium; `USING_EXTERNAL_BYPASSER` points at our
+  FlareSolverr on `localhost:8191` (same netns -- the default `http://flaresolverr:8191` would not resolve).
+- **Mirror URLs are not in compose** -- shadow-library domains rotate; they live in its UI (Settings ->
+  Mirrors, `config/plugins/*.json`). Empty mirror lists = Direct Download finds nothing.
+- **Login** is set in its first-run wizard (Local/builtin), deliberately not via `AUTH_METHOD` env:
+  forcing builtin before an account exists locks everyone out.
+- Torrent/usenet search (its Prowlarr source) stays **off**: Chaptarr does torrents, and Shelfmark's
+  blackhole client has no import step. Its own AudiobookBay source (`ABB_ENABLED`) is off for the same reason.
+- Health: `curl -sf http://localhost:8084/api/health` -> `{"status":"ok"}` (compose healthcheck + smoke).
 
 ## Jellyfin: official image on a LinuxServer directory layout
 

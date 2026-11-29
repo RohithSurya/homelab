@@ -12,6 +12,7 @@ media-bridge/config/
 diun/
 audiobookshelf/
 chaptarr/
+shelfmark/
 
 # Compose backups
 docker-compose.yaml.bak.*
