@@ -431,6 +431,31 @@ class EngineTest(unittest.TestCase):
         self.assertTrue((self.tmp / "downloads" / "chaptarr" / name).is_dir())
         self.assertNotIn(name, self.recs())
 
+    def test_sizeless_magnet_gets_the_arr_recorded_size(self):
+        # Prowlarr builds AudioBook Bay magnets from the bare hash: without xl= the seedbox assumes 40 GB
+        orig = bridge.grab_info
+        bridge.ARR = {"radarr": ("http://radarr.invalid", "k")}
+        bridge.grab_info = lambda cat, rel: {"indexer": "AudioBook Bay (custom)", "history_ids": [1],
+                                             "keys": ["radarr:movie:1"], "size": 142606336}
+        try:
+            self.drop("Sized 2020 1080p WEB")
+            bridge.process_new_magnets()
+        finally:
+            bridge.grab_info = orig
+        self.assertIn("&xl=142606336", FAKE.added_magnets[0])
+
+    def test_magnet_with_its_own_size_is_left_alone(self):
+        orig = bridge.grab_info
+        bridge.ARR = {"radarr": ("http://radarr.invalid", "k")}
+        bridge.grab_info = lambda cat, rel: {"indexer": "x", "history_ids": [1], "keys": [], "size": 5}
+        try:
+            (self.bh / "Own 2020 1080p WEB.magnet").write_text("magnet:?xt=urn:btih:" + "b" * 40 + "&xl=999&dn=x")
+            bridge.process_new_magnets()
+        finally:
+            bridge.grab_info = orig
+        self.assertIn("&xl=999", FAKE.added_magnets[0])
+        self.assertNotIn("xl=5", FAKE.added_magnets[0])
+
     def test_chaptarr_delivery_not_watched_by_the_video_import_fix(self):
         bridge.watch_import({"category": "chaptarr", "tid": "t1", "title": "x", "arr_keys": ["chaptarr:book:3"]},
                             self.tmp / "downloads/chaptarr/x")
@@ -459,7 +484,7 @@ class ChaptarrApiTest(unittest.TestCase):
         bridge.ARR = {"chaptarr": ("http://gluetun:8789", "k")}
         rows = [  # one grabbed row per book of the release, same minute; and an older unrelated grab
             {"id": 41, "bookId": 7, "authorId": 2, "sourceTitle": self.REL, "date": "2026-11-29T20:01:05Z",
-             "eventType": "grabbed", "data": {"indexer": "AudioBook Bay (custom) (Prowlarr)"}},
+             "eventType": "grabbed", "data": {"indexer": "AudioBook Bay (custom) (Prowlarr)", "size": "142606336"}},
             {"id": 40, "bookId": 9, "authorId": 2, "sourceTitle": "Artemis - Andy Weir [MP3]",
              "date": "2026-11-28T10:00:00Z", "eventType": "grabbed", "data": {"indexer": "x"}},
         ]
@@ -486,7 +511,7 @@ class ChaptarrApiTest(unittest.TestCase):
         self.assertEqual(self.calls[0][1], "http://gluetun:8789/api/v1/history")
         self.assertEqual(self.calls[0][2]["eventType"], 1)
         self.assertEqual(info, {"indexer": "AudioBook Bay (custom) (Prowlarr)", "history_ids": [41],
-                                "keys": ["chaptarr:book:7"]})
+                                "keys": ["chaptarr:book:7"], "size": 142606336})
 
     def test_mark_failed_by_history_id_uses_v1(self):
         self.assertTrue(REAL_MARK_FAILED("chaptarr", self.REL, [41]))

@@ -1179,6 +1179,13 @@ def ensure_radarr_movie(m):
             return mv["id"], mv["path"]
         except requests.HTTPError:
             pass
+    # In the library already (no radarr_id stored)? Radarr 6's lookup/tmdb no longer carries the
+    # library id, so ask the library itself -- else every placement POSTed the movie again and got
+    # 400 "This movie has already been added" (14 picks sat unplaced 2026-11-26..29).
+    have = radarr("GET", "movie", params={"tmdbId": m["tmdb"]})
+    if have:
+        x("UPDATE movies SET radarr_id=? WHERE id=?", (have[0]["id"], m["id"]))
+        return have[0]["id"], have[0]["path"]
     found = radarr("GET", "movie/lookup/tmdb", params={"tmdbId": m["tmdb"]})
     if found.get("id"):
         x("UPDATE movies SET radarr_id=? WHERE id=?", (found["id"], m["id"]))

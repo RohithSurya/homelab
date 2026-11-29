@@ -170,6 +170,24 @@ class InfoBlock(unittest.TestCase):
         self.assertEqual(info["Starring by"], "Laurent Lafitte, Mélanie Laurent")
 
 
+class RadarrLibrary(unittest.TestCase):
+    def test_existing_library_movie_is_found_by_tmdb_not_added_again(self):
+        # Radarr 6's lookup/tmdb carries no library id: placing used to POST the movie again -> 400
+        calls = []
+
+        def radarr(method, path, **kw):
+            calls.append((method, path))
+            if (method, path) == ("GET", "movie"):
+                return [{"id": 255, "path": "/data/media/movies-new/Drones (2026)"}]
+            raise AssertionError(f"unexpected {method} {path}")
+
+        m = {"id": 1, "tmdb": 1728763, "radarr_id": None}
+        with mock.patch.object(fresh, "radarr", side_effect=radarr), mock.patch.object(fresh, "x") as x:
+            self.assertEqual(fresh.ensure_radarr_movie(m), (255, "/data/media/movies-new/Drones (2026)"))
+        self.assertEqual(calls, [("GET", "movie")])
+        x.assert_called_once()
+
+
 class Flow(unittest.TestCase):
     def setUp(self):
         fresh._conn = None
