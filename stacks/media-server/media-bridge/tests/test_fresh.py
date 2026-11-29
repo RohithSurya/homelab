@@ -189,11 +189,13 @@ class Flow(unittest.TestCase):
         return mid
 
     def test_decide_approve_start_within_cap(self):
+        import datetime as dt
+        thu = dt.datetime(2026, 11, 12, 12).timestamp()   # a Thursday: Fri-Sun the cap is +FRIDAY_EXTRA
         ids = [self.add_movie(f"Movie {i}") for i in range(17)]
         fresh.apply_decisions([{"id": i, "verdict": "download", "score": 7} for i in ids], "sonnet")
         self.assertEqual({r["status"] for r in fresh.q("SELECT status FROM movies")}, {"proposed"})
         fresh.approve(ids)
-        started = fresh.start_approved()
+        started = fresh.start_approved(thu)
         self.assertEqual(len(started), fresh.WEEKLY)
         drops = sorted(p.name for p in fresh.BLACKHOLE.glob("*.magnet"))
         self.assertEqual(len(drops), 2 * fresh.WEEKLY)  # Telugu + Tamil file each, one movie each
@@ -201,7 +203,7 @@ class Flow(unittest.TestCase):
         big = self.add_movie("Ramayana Big")
         fresh.apply_decisions([{"id": big, "verdict": "download", "score": 9, "big": True}])
         fresh.approve([big])
-        self.assertEqual(fresh.start_approved(), ["Ramayana Big"])
+        self.assertEqual(fresh.start_approved(thu), ["Ramayana Big"])
 
     def test_friday_extra_slots(self):
         import datetime as dt
