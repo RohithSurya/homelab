@@ -116,6 +116,7 @@ hardlink-friendly and paths map 1:1 across services. Layout:
 - `data/downloads/{sonarr,radarr}/` — media-bridge's blackhole bridge writes finished downloads here; the
   *arr watch-folder scan imports them.
 - `data/media/{tv,movies}` — the Jellyfin library, mounted read-only into jellyfin.
+- `data/media/{audiobooks,ebooks}` — the Audiobookshelf libraries (see *Audiobookshelf*).
 - `data/blackhole/.bridge-state/` — media-bridge seedr per-transfer state JSON (one file per transfer).
 
 ## ntfy: two topics, deliberately separate
@@ -134,6 +135,26 @@ seems silent again, check the topic *before* suspecting the notifier: `docker ex
 publishes a test message, and `curl -s "https://ntfy.sh/<topic>/json?poll=1&since=12h"` shows what the
 topic actually received (ntfy.sh caches 12h, so a message older than that is simply gone, not lost).
 A new ntfy topic also needs subscribing to in the phone app — nothing on the box can do that for you.
+
+## Audiobookshelf (audiobooks + ebooks, since 2026-11-29)
+
+`audiobookshelf` (`ghcr.io/advplyr/audiobookshelf`, port **13378**, off the VPN, `user: 1000:1000`)
+serves `data/media/audiobooks` and `data/media/ebooks`. Goal (user, 2026-11-29): listen on the
+**iPhone, in the car**, with the last-played / reading position synced across devices.
+- **Public** at `https://books.rosurya.duckdns.org` (exposer: `caddy/sites.d/books.caddy`, geo
+  filter + WAF, fail2ban jail `audiobookshelf` on `POST /login` → 401). LAN: `http://10.0.0.64:13378`.
+- **Clients**: iPhone **AudioBooth** (free; offline, CarPlay, EPUB/PDF reader), web player. The
+  official ABS iOS app is a full TestFlight beta.
+- **Progress is server-side, per user** in `audiobookshelf/config/absdatabase.sqlite`; a phone that
+  listened offline uploads its sessions on reconnect, newest `updatedAt` wins (so a phone with a
+  wrong clock can lose a position). `deploy/backup.sh` tars `audiobookshelf/` (minus cache, streams
+  and ABS's own backups) — that DB **is** the listening history.
+- **Ebooks as EPUB**: ABS tracks reading progress only for EPUB and PDF (MOBI/AZW3 open but don't sync).
+- Folder layout ABS matches on: `Author/Series/NN - Title/` (files inside). Drop files there by hand
+  until acquisition is automated (Chaptarr, planned).
+- `PORT=13378` inside the container because uid 1000 can't bind the image's default `:80`.
+  `pre-up.sh` (run by `deploy.sh` before the backup + `up`) creates its bind-mount dirs owned by
+  1000 — Docker would create a missing one as root and ABS couldn't write it.
 
 ## Jellyfin: official image on a LinuxServer directory layout
 

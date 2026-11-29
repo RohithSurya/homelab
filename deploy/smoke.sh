@@ -22,6 +22,7 @@ case $stack in
     check "radarr ping"           has http://127.0.0.1:7878/ping OK
     check "sonarr ping"           has http://127.0.0.1:8989/ping OK
     check "prowlarr ping"         has http://127.0.0.1:9696/ping OK
+    check "audiobookshelf health" has http://127.0.0.1:13378/healthcheck OK
     check "movierulz torznab caps" has "http://127.0.0.1:8002/torznab/api?t=caps" '<caps'
     check "tamilmv torznab caps"  has "http://127.0.0.1:8005/torznab/api?t=caps" '<caps'
     check "bridge status page"    has http://127.0.0.1:8003/bridge/status.json '{'

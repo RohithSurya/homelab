@@ -263,6 +263,7 @@ stopping this one, or Caddy silently fails to bind and every vhost goes dark.
 | `jellyfin.rosurya.duckdns.org` | `127.0.0.1:8096` | `../media-server` |
 | `nextcloud.rosurya.duckdns.org` | `127.0.0.1:8081` | `../next-cloud` |
 | `immich.rosurya.duckdns.org` | `127.0.0.1:2283` | `../immich` |
+| `books.rosurya.duckdns.org` | `10.0.0.64:13378` (Audiobookshelf) | `../media-server` |
 
 ## fail2ban: the log-source coupling
 
@@ -276,6 +277,9 @@ application stacks (all mounts read-only):
 - **jellyfin** → `/home/rosurya/media-server/jellyfin/config/log` (absolute host path).
   The real client IP only appears once Jellyfin's "Known proxies" includes `127.0.0.1`;
   otherwise every line reads `127.0.0.1` and bans would hit the proxy itself.
+- **audiobookshelf** → `caddy/logs/audiobookshelf.log` (the `books` vhost), like immich: Caddy's
+  JSON access log, `POST /login` → `401` (filter `audiobookshelf-caddy`). The iPhone apps sync
+  progress through this vhost from the car, so it must stay public.
 - **nextcloud** → `/home/rosurya/next-cloud/data` (absolute host path). `remoteAddr` is the
   real client IP because that stack sets `TRUSTED_PROXIES=127.0.0.1`.
 
