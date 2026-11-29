@@ -87,8 +87,8 @@ dc up -d --remove-orphans --wait --wait-timeout 600
 if dc config --services | grep -qx gluetun; then
   gl_after=$(docker inspect -f '{{.Id}}' gluetun 2>/dev/null || true)
   if [ -n "$gl_before" ] && [ "$gl_before" != "$gl_after" ]; then
-    log "gluetun was recreated -> recreating prowlarr flaresolverr sonarr radarr"
-    dc up -d --force-recreate --no-deps --wait --wait-timeout 300 prowlarr flaresolverr sonarr radarr
+    log "gluetun was recreated -> recreating prowlarr flaresolverr sonarr radarr chaptarr"
+    dc up -d --force-recreate --no-deps --wait --wait-timeout 300 prowlarr flaresolverr sonarr radarr chaptarr
   fi
 fi
 

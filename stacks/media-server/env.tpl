@@ -11,6 +11,7 @@ SEEDR_PASSWORD_B64={{vault:MEDIA__SEEDR_PASSWORD_B64}}
 # seedr-bridge stalled-download handling: *arr APIs (via gluetun) + ntfy notifications
 RADARR_API_KEY={{vault:MEDIA__RADARR_API_KEY}}
 SONARR_API_KEY={{vault:MEDIA__SONARR_API_KEY}}
+CHAPTARR_API_KEY={{vault:MEDIA__CHAPTARR_API_KEY}}
 NTFY_TOPIC={{vault:MEDIA__NTFY_TOPIC}}
 # DIUN image-update alerts go to their OWN topic: the shared one carries recurring
 # operational alerts that bury a once-daily batch in the app's per-topic group.

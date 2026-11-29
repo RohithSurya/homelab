@@ -11,6 +11,7 @@ sonarr/
 media-bridge/config/
 diun/
 audiobookshelf/
+chaptarr/
 
 # Compose backups
 docker-compose.yaml.bak.*
