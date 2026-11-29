@@ -147,8 +147,10 @@ serves `data/media/audiobooks` and `data/media/ebooks`. Goal (user, 2026-11-29):
   official ABS iOS app is a full TestFlight beta.
 - **Progress is server-side, per user** in `audiobookshelf/config/absdatabase.sqlite`; a phone that
   listened offline uploads its sessions on reconnect, newest `updatedAt` wins (so a phone with a
-  wrong clock can lose a position). `deploy/backup.sh` tars `audiobookshelf/` (minus cache, streams
-  and ABS's own backups) — that DB **is** the listening history.
+  wrong clock can lose a position). `deploy/backup.sh` tars `audiobookshelf/` (minus cache and
+  streams) — that DB **is** the listening history. The tar reads the live SQLite file, so it also
+  keeps ABS's own consistent snapshots in `metadata/backups/` (ABS: daily 03:30, 7 kept, set in the
+  UI) — **restore from those** (Settings → Backups, or unzip the `.audiobookshelf` file).
 - **Ebooks as EPUB**: ABS tracks reading progress only for EPUB and PDF (MOBI/AZW3 open but don't sync).
 - Folder layout ABS matches on: `Author/Series/NN - Title/` (files inside). Drop files there by hand
   until acquisition is automated (Chaptarr, planned).
