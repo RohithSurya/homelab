@@ -190,6 +190,12 @@ audiobook and ebook copies of a work are separate **book** rows; root folders ar
 - **Naming** (Settings -> Media Management): author folder `{Author Name}`, book
   `{Book Series}/{Book SeriesPosition:00 - }{Book Title}/{Book Title}{ (PartNumber:smart)}` -> the
   `Author/Series/NN - Title/` layout Audiobookshelf reads; an empty series drops its folder level.
+- **Known quirk -- author folder from the edition credit**: A Study in Scarlet imported into
+  `audiobooks/Arthur Doyle/…` although the author (and its `path`) is `Arthur Conan Doyle` and the
+  rename preview is empty. Cosmetic: Audiobookshelf takes the author from Chaptarr's `metadata.json`
+  (`Arthur Conan Doyle`, series `Sherlock Holmes #1`). Moving the folder would recur on the next import.
+- **Shelfmark-fetched files**: a `RescanFolders` of the root (`/data/media/ebooks/`) makes Chaptarr match them
+  by their tags (the How to Love Better EPUB -> ebook #5488), so it stops searching for that book.
 - **Seeding**: public grabs need nothing. **MyAnonamouse** (when the account exists): `myanonamouse=72h`
   is already in `SEED_RULES`; tag its Prowlarr indexer `home-egress` with an ASN-locked `mam_id`;
   register the seedbox IP with MAM; mind the 20-unsatisfied cap in the first two weeks (don't monitor
