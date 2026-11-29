@@ -2,7 +2,7 @@ name: next-cloud   # pinned: keeps the existing volume names (next-cloud_db_data
 
 services:
   db:
-    image: mariadb:10.11.19          # pinned (see ~/updater); majors/minors stepped deliberately
+    image: mariadb:10.11.20          # pinned (see ~/updater); majors/minors stepped deliberately
     labels:
       - 'wud.tag.include=^10\.11\.\d+$$'
       - 'updater.policy=approve'
