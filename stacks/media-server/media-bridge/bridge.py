@@ -132,7 +132,9 @@ GIVE_UP_DRY_RUN = os.environ.get("GIVE_UP_DRY_RUN", "true").lower() != "false"
 IMPORT_FIX = os.environ.get("IMPORT_FIX", "on").lower() not in ("off", "false", "0")
 IMPORT_CHECK_INTERVAL = int(os.environ.get("IMPORT_CHECK_INTERVAL", "120"))
 IMPORT_WATCH_TTL = int(os.environ.get("IMPORT_WATCH_TTL", str(24 * 3600)))
-IMPORT_BLOCK_RE = re.compile(r"title mismatch|unknown (series|movie)", re.I)
+# Chaptarr matches a blackhole delivery by its files' tags, and an M4B without an artist tag (common on
+# AudioBook Bay) is "Rejected: NO_MATCH" -- though its own manual import maps it fine.
+IMPORT_BLOCK_RE = re.compile(r"title mismatch|unknown (series|movie|author)|NO_MATCH", re.I)
 # Sonarr blocks importing an episode TVDB still titles "TBA", and re-checks only after its 12-hourly
 # series refresh. While a delivery is blocked for that, refresh the series every TBA_REFRESH_INTERVAL
 # so the import happens within the hour of TVDB getting the titles (0 = off). Never forced.
@@ -157,7 +159,7 @@ ARR = {
 # Chaptarr is a Readarr fork: /api/v1, and its unit is a book (bookId). Same history shape
 # (eventType 1 = grabbed, sourceTitle, data.indexer) and POST history/failed/{id} as v3.
 ARR_API = {"radarr": "v3", "sonarr": "v3", "chaptarr": "v1"}
-VIDEO_ARRS = ("radarr", "sonarr")  # the import fix (ManualImport, title mapping) is video-only
+IMPORT_ARRS = ("radarr", "sonarr", "chaptarr")  # the *arrs the import fix knows how to ManualImport for
 
 
 def api(cat, url):
@@ -480,7 +482,7 @@ def _watch_file():
 
 def watch_import(rec, dest):
     """Remember a delivery so check_imports can fix a title-mismatch block on it."""
-    if not IMPORT_FIX or not rec.get("arr_keys") or rec.get("category") not in VIDEO_ARRS:
+    if not IMPORT_FIX or not rec.get("arr_keys") or rec.get("category") not in IMPORT_ARRS:
         return
     try:
         f = _watch_file()
@@ -501,10 +503,48 @@ def _episode_map(keys):
     return {(e["seasonNumber"], e["episodeNumber"]): e["id"] for e in eps}, (eps[0]["seriesId"] if eps else None)
 
 
+def _book_files(entry, items, download_id):
+    """Chaptarr: every book file of the delivery, mapped ONLY to the book(s) recorded at grab time. Its
+    own pick is kept when it is one of them; with one recorded book, a file it put elsewhere (or nowhere)
+    goes to that book, with the book's author and monitored edition."""
+    books = {int(k.rsplit(":", 1)[1]) for k in entry["keys"] if k.startswith("chaptarr:book:")}
+    if not books:
+        return []
+    fallback = None
+    files = []
+    for i in items:
+        if i.get("additionalFile"):
+            continue
+        b = i.get("book") or {}
+        if b.get("id") in books and i.get("editionId"):
+            book, author, edition = b["id"], (i.get("author") or {}).get("id") or b.get("authorId"), i["editionId"]
+        elif len(books) == 1:
+            if fallback is None:
+                (book,) = books
+                eds = arr_api("chaptarr", "GET", "/edition", params={"bookId": book}) or []
+                ed = next((e for e in eds if e.get("monitored")), None)
+                fallback = (book, arr_api("chaptarr", "GET", f"/book/{book}")["authorId"], ed and ed["id"])
+            book, author, edition = fallback
+            if not edition:
+                return []
+        else:
+            log(f"    import fix: can't map {pathlib.Path(i['path']).name} to one of the grabbed books; left for manual import")
+            continue
+        files.append({"path": i["path"], "authorId": author, "bookId": book, "editionId": edition,
+                      "quality": i["quality"], "indexerFlags": i.get("indexerFlags") or 0,
+                      "downloadId": download_id or i.get("downloadId"), "disableReleaseSwitching": False})
+    return files
+
+
 def manual_import(cat, entry, download_id):
-    """ManualImport the delivered folder, mapped ONLY to the movie/episodes recorded at grab time.
+    """ManualImport the delivered folder, mapped ONLY to the movie/episodes/books recorded at grab time.
     Returns the number of files handed to the *arr."""
     items = arr_api(cat, "GET", "/manualimport", params={"folder": entry["dest"], "filterExistingFiles": "false"})
+    if cat == "chaptarr":
+        files = _book_files(entry, items, download_id)
+        if files:
+            arr_api(cat, "POST", "/command", body={"name": "ManualImport", "files": files, "importMode": "auto"})
+        return len(files)
     vids = [i for i in items if i["path"].lower().endswith(VIDEO_EXT) and "sample" not in i["path"].lower()]
     if not vids:
         return 0
@@ -561,7 +601,8 @@ def check_imports():
     queues = {}
     for cat in {e["category"] for e in watch.values()}:
         try:
-            extra = {"includeUnknownSeriesItems": "true"} if cat == "sonarr" else {"includeUnknownMovieItems": "true"}
+            extra = {"sonarr": {"includeUnknownSeriesItems": "true"}, "radarr": {"includeUnknownMovieItems": "true"},
+                     "chaptarr": {"includeUnknownAuthorItems": "true"}}.get(cat, {})
             queues[cat] = arr_api(cat, "GET", "/queue", params=dict(pageSize=500, **extra)).get("records", [])
         except Exception as e:
             log(f"    (warn) import fix: {cat} queue unreadable: {e}")
