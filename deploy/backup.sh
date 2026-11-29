@@ -16,7 +16,14 @@ tarc() {  # tarc <out.tgz> <dir relative to $dir>...
   # for a restore), and busybox tar fails on any file that vanishes mid-read: a vanished
   # jellyfin.db-shm failed the 2026-10-20 media-server deploy. So skip them, and retry a read
   # that still races a live write.
-  local out=$1 try; shift
+  local out=$1 try a; shift
+  # A service's state dir appears only after its first start, and this runs BEFORE `up`: skip a
+  # listed dir that isn't there yet instead of failing the deploy (chaptarr/, 2026-11-29).
+  local keep=()
+  for a in "$@"; do
+    if [[ $a == --* ]] || [ -e "$dir/$a" ]; then keep+=("$a"); else log "backup: $a not there yet (new service?) -- skipped"; fi
+  done
+  set -- "${keep[@]}"
   for try in 1 2 3; do
     if docker run --rm -v "$dir":/s:ro alpine tar -C /s -czf - --numeric-owner \
          --exclude='*.db-shm' --exclude='*.sqlite-shm' --exclude='*.sqlite3-shm' "$@" > "$dest/$out"; then
