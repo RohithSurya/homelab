@@ -170,6 +170,53 @@ class InfoBlock(unittest.TestCase):
         self.assertEqual(info["Starring by"], "Laurent Lafitte, Mélanie Laurent")
 
 
+class MoveFile(unittest.TestCase):
+    def test_cross_device_move_copies_then_removes(self):
+        d = pathlib.Path(tempfile.mkdtemp())
+        src, dst = d / "a.mkv", d / "out" / "b.mkv"
+        dst.parent.mkdir()
+        src.write_bytes(b"x" * 1000)
+        real = os.replace
+        calls = []
+
+        def replace(a, b):
+            calls.append((pathlib.Path(a).name, pathlib.Path(b).name))
+            if pathlib.Path(a) == src:  # the direct rename crosses filesystems
+                raise OSError(18, "Invalid cross-device link")
+            return real(a, b)
+
+        with mock.patch.object(fresh.os, "replace", side_effect=replace):
+            fresh.move_file(src, dst)
+        self.assertEqual(dst.read_bytes(), b"x" * 1000)
+        self.assertFalse(src.exists())
+        self.assertEqual(calls, [("a.mkv", "b.mkv"), (".b.mkv.part", "b.mkv")])
+        self.assertFalse((dst.parent / ".b.mkv.part").exists())
+
+    def test_other_errors_are_raised(self):
+        d = pathlib.Path(tempfile.mkdtemp())
+        with self.assertRaises(FileNotFoundError):
+            fresh.move_file(d / "missing.mkv", d / "x.mkv")
+
+
+class AlreadyThere(unittest.TestCase):
+    def setUp(self):
+        self.d = pathlib.Path(tempfile.mkdtemp())
+        self.video = self.d / "dl.mkv"
+        self.video.write_bytes(b"x" * 1000)
+        self.folder = self.d / "Scene (2026)"
+        self.folder.mkdir()
+
+    def test_same_rip_from_radarr_is_found(self):
+        (self.folder / "Scene (2026) 1080p Tamil HDRip - x264 - AAC - 2.8GB - HC-ESub.mkv").write_bytes(b"y" * 1010)
+        self.assertIsNotNone(fresh.already_there(self.folder, self.video, {"tam"}))
+
+    def test_other_language_or_size_or_bare_name_is_not(self):
+        (self.folder / "Scene (2026) 1080p Telugu HDRip.mkv").write_bytes(b"y" * 1000)   # other language
+        (self.folder / "Scene (2026) 1080p Tamil WEB-DL.mkv").write_bytes(b"y" * 1500)    # other size
+        (self.folder / "Scene (2026).mkv").write_bytes(b"y" * 1000)                       # fresh's own
+        self.assertIsNone(fresh.already_there(self.folder, self.video, {"tam"}))
+
+
 class RadarrLibrary(unittest.TestCase):
     def test_existing_library_movie_is_found_by_tmdb_not_added_again(self):
         # Radarr 6's lookup/tmdb carries no library id: placing used to POST the movie again -> 400

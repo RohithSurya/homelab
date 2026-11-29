@@ -30,6 +30,7 @@ Rules (see CLAUDE.md "fresh"):
     unless ANY Jellyfin user (guest included) has it favourited or partly watched, or it is kept.
 """
 import datetime
+import errno
 import html
 import json
 import os
@@ -1199,6 +1200,43 @@ def ensure_radarr_movie(m):
     return mv["id"], mv["path"]
 
 
+def move_file(src, dst):
+    """Rename src to dst; across filesystems copy to a hidden temp beside dst, rename that into place,
+    then drop src -- never a half-copied file under the real name. Radarr movies added before the HP
+    move live on the Jetson's NFS folder (data/media/movies), and a rename from the USB disk there
+    fails with EXDEV: Scene (2026) could not be placed (2026-11-29)."""
+    try:
+        os.replace(src, dst)
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+        tmp = dst.with_name(f".{dst.name}.part")
+        try:
+            shutil.copyfile(src, tmp)
+            os.replace(tmp, dst)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+        os.unlink(src)
+
+
+def already_there(folder, video, langs):
+    """A video already in the movie's folder that is the same rip as `video`: the same explicit audio
+    languages in its name and within 2% of the size. Bare-named files (fresh's own) never match --
+    their language is only guessed. Scene (2026): Radarr imported the same Tamil HDRip a day after
+    fresh downloaded it (sizes 101 bytes apart); placing would have made a second 2.8 GB copy."""
+    if not langs:
+        return None
+    size = video.stat().st_size
+    for f in sorted(folder.iterdir()) if folder.is_dir() else []:
+        if not f.is_file() or f.suffix.lower() not in VIDEO_EXT or f.name.startswith("."):
+            continue
+        fl, guessed = audio_langs(f.name)
+        if not guessed and fl == langs and abs(f.stat().st_size - size) <= 0.02 * size:
+            return f
+    return None
+
+
 def place(v, dest):
     m = q("SELECT * FROM movies WHERE id=?", (v["movie_id"],))[0]
     video = biggest_video(dest)
@@ -1208,6 +1246,18 @@ def place(v, dest):
     folder = pathlib.Path(path)
     folder.mkdir(parents=True, exist_ok=True)
     langs, _ = audio_langs(v["title"])
+    same = already_there(folder, video, langs)
+    if same:
+        # Radarr (or a person) already put this very rip in the folder: adopt it instead of a 2nd copy
+        x("UPDATE versions SET state='placed', path=?, updated=?, error=NULL WHERE id=?", (str(same), time.time(), v["id"]))
+        if not m["placed_at"]:
+            x("UPDATE movies SET placed_at=? WHERE id=?", (time.time(), m["id"]))
+        if dest.is_dir():
+            shutil.rmtree(dest, ignore_errors=True)
+        else:
+            dest.unlink(missing_ok=True)
+        log(f"  '{v['stem']}': the same rip is already in the library ({same.name}) -> using it, download removed")
+        return
     note = ""
     if len(langs) > 1 and "tel" in langs:
         try:
@@ -1225,7 +1275,7 @@ def place(v, dest):
                 os.rename(op, np_)
                 x("UPDATE versions SET role='secondary', path=? WHERE id=?", (str(np_), old["id"]))
     target = folder / file_name(folder.name, role, v["lang"], video.suffix.lower())
-    os.replace(video, target)
+    move_file(video, target)
     if dest.is_dir():
         shutil.rmtree(dest, ignore_errors=True)
     x("UPDATE versions SET state='placed', path=?, updated=?, error=NULL WHERE id=?", (str(target), time.time(), v["id"]))
