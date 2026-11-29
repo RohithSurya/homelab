@@ -236,7 +236,9 @@ This is the whole point of the repo — it must not require editing shared files
    ```
 3. `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`. Caddy issues the
    cert on first request. No DuckDNS change is needed — the subdomain is covered.
-4. Optionally add a `fail2ban/jail.d/<name>.conf` + `filter.d/<name>.conf` pair.
+4. Optionally add a `fail2ban/jail.d/<name>.conf` + `filter.d/<name>.conf` pair. The image links
+   filters into `/etc/fail2ban/filter.d` only at container start; `post-deploy.sh` links new ones
+   before its reload, so a deploy is enough.
 
 `caddy/Caddyfile` holds only global options and the `(geo_filter)` / `(waf)` / `(security_headers)` / `(access_log)`
 snippets, then `import sites.d/*.caddy`. Don't add vhosts to it directly.
