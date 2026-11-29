@@ -904,6 +904,11 @@ New Indian movies, picked by an LLM, downloaded automatically and kept for a mon
      checked against the library (`GET movie?tmdbId=`), not `lookup/tmdb`: Radarr 6's lookup carries no
      library id, so a pick without a stored `radarr_id` was POSTed again → 400 "already been added", and
      14 delivered picks sat unplaced in `downloads/fresh/` from 2026-11-26 to 11-29.
+     The file is moved with `move_file`: a rename, or -- into a movie on the Jetson's NFS folder
+     (`data/media/movies`, Radarr movies older than the HP move) -- copy to `.<name>.part`, rename, delete
+     (a plain rename failed `EXDEV`). **Same rip already there** (`already_there`: the same explicit
+     audio languages in its name + within 2% of the size; fresh's bare-named files never count) ->
+     that file is adopted as the placed version and the download removed, no second copy.
   2. **File names**: the Telugu file, or the only file, gets the **bare name** `<Folder>.mkv`. The other
      language gets `<Folder> - Tamil.mkv`.
   3. **Default audio**: in a multi-audio .mkv the Telugu track is flagged default with `mkvpropedit`
