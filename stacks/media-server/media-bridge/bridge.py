@@ -275,10 +275,15 @@ def grab_info(cat, release_name):
             keys = sorted({f"chaptarr:book:{r['bookId']}" for r in rows if r.get("bookId")})
         else:
             keys = sorted({f"sonarr:episode:{r['episodeId']}" for r in rows if r.get("episodeId")})
+        try:
+            size = int((rows[0].get("data") or {}).get("size") or 0) or None
+        except (TypeError, ValueError):
+            size = None
         return {
             "indexer": (rows[0].get("data") or {}).get("indexer"),
             "history_ids": [r["id"] for r in rows],
             "keys": keys,
+            "size": size,
         }
     except Exception as e:
         log(f"    (warn) {cat} history lookup failed: {e}")
@@ -1038,6 +1043,11 @@ def process_new_magnets():
                             "delete the file from the blackhole.",
                         )
                     continue
+            # A magnet with no size (xl=) makes a backend assume the worst (seedbox: 40 GB headroom) --
+            # Prowlarr builds AudioBook Bay's from the bare info hash, so a 136 MB audiobook waited
+            # for 40 GB. The *arr recorded the release size at grab time: use it.
+            if mfile.suffix != ".torrent" and "xl=" not in magnet and info.get("size"):
+                magnet += f"&xl={info['size']}"
             extra = 0
             if not private and mfile.suffix != ".torrent":
                 # public magnet: more trackers -> the backend finds the swarm sooner (never private)

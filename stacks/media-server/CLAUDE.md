@@ -325,6 +325,9 @@ Split since 2026-09-25 into a backend-agnostic engine and pluggable **download b
 - **Grab info** (`grab_info`): the *arr's "grabbed" history rows for the drop give the indexer, the
   history ids (all episodes of a pack) and attempt keys (`radarr:movie:<id>` / `sonarr:episode:<id>`).
   `arr_mark_failed` marks by those ids (the name search sees only 100 rows and one episode of a pack).
+  It also gives the release **size** (`data.size`): a magnet without `xl=` gets it appended before the
+  add, since a sizeless magnet makes the seedbox reserve `SEEDBOX_UNKNOWN_SIZE_GB` (40) -- Prowlarr builds
+  AudioBook Bay magnets from the bare hash, and a 136 MB audiobook waited for 40 GB free (2026-11-29).
 - **Slow rule** (`check_slow`, `SLOW_*`, public-only, **dry-run by default**): after 2h, <5% or a
   projected ETA (the bridge's own ~1h rate — qBittorrent's `eta` is 8640000 whenever speed is 0) above
   24h for 1h → fail + re-grab. **Give-up** (`record_failure`, `GIVE_UP_*`, **dry-run by default**): the
@@ -863,7 +866,10 @@ New Indian movies, picked by an LLM, downloaded automatically and kept for a mon
     a **Prowlarr search** is the fallback: public indexers first, private last.
   - **Supersede** stays Radarr-only, so a Telugu and a Tamil download of one film don't cancel each other.
 - **Placement** (`place`):
-  1. **Radarr movie**: added if missing, **unmonitored, no search**, root `movies-new`.
+  1. **Radarr movie**: added if missing, **unmonitored, no search**, root `movies-new`. "Missing" is
+     checked against the library (`GET movie?tmdbId=`), not `lookup/tmdb`: Radarr 6's lookup carries no
+     library id, so a pick without a stored `radarr_id` was POSTed again → 400 "already been added", and
+     14 delivered picks sat unplaced in `downloads/fresh/` from 2026-11-26 to 11-29.
   2. **File names**: the Telugu file, or the only file, gets the **bare name** `<Folder>.mkv`. The other
      language gets `<Folder> - Tamil.mkv`.
   3. **Default audio**: in a multi-audio .mkv the Telugu track is flagged default with `mkvpropedit`
