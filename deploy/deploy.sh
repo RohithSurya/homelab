@@ -69,6 +69,13 @@ if [ "$dry" = 1 ]; then
   exit 0
 fi
 
+# 4a. stack hook: what compose can't do itself, before the backup (which tars these dirs).
+# media-server: create new bind-mount dirs owned by the service user -- Docker would make them root's.
+if [ -x "$dir/pre-up.sh" ]; then
+  log "running $stack/pre-up.sh"
+  "$dir/pre-up.sh"
+fi
+
 # 4. backup what is running now
 if [ "$backup" = 1 ] && [ -n "$(dc ps -q 2>/dev/null)" ]; then
   "$DEPLOY_DIR_SELF/backup.sh" "$stack" "$dir" "$sha"

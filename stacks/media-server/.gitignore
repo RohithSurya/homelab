@@ -10,6 +10,7 @@ radarr/
 sonarr/
 media-bridge/config/
 diun/
+audiobookshelf/
 
 # Compose backups
 docker-compose.yaml.bak.*

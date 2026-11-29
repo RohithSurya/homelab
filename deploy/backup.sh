@@ -41,7 +41,9 @@ case $stack in
     tarc media-server-config.tgz \
       --exclude=jellyfin/config/cache --exclude=jellyfin/config/data/metadata \
       --exclude=jellyfin/config/data/transcodes --exclude='*/logs' --exclude='*/log' \
-      radarr sonarr prowlarr bazarr jellyfin media-bridge/config diun ;;
+      --exclude=audiobookshelf/metadata/cache --exclude=audiobookshelf/metadata/streams \
+      --exclude=audiobookshelf/metadata/backups \
+      radarr sonarr prowlarr bazarr jellyfin media-bridge/config diun audiobookshelf ;;
   exposer)
     tarc exposer-state.tgz caddy/data fail2ban crowdsec/config ;;
   logging)

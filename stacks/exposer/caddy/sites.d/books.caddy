@@ -1,0 +1,13 @@
+# Audiobookshelf -- audiobooks + ebooks, media-server stack on the HP (:13378, homelab pipeline).
+# Public because the iPhone apps (AudioBooth) must sync progress from the car. reverse_proxy
+# passes ABS's WebSocket (live progress updates) through by itself.
+#
+# The access log is not optional: the fail2ban `audiobookshelf` jail tails it (ABS's own log is
+# on the HP), so changing its name or format breaks the jail.
+books.rosurya.duckdns.org {
+	import geo_filter
+	import waf
+	import security_headers
+	import access_log audiobookshelf
+	reverse_proxy 10.0.0.64:13378   # Audiobookshelf runs on the HP (homelab pipeline)
+}

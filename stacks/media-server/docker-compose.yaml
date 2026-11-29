@@ -400,6 +400,36 @@ services:
     logging: *default-logging
     restart: unless-stopped
 
+  # Audiobookshelf — audiobooks + ebooks with per-user, server-side progress sync (CLAUDE.md
+  # "Audiobookshelf"). Public at books.rosurya.duckdns.org via exposer's Caddy (+ fail2ban jail
+  # `audiobookshelf`). Off the VPN: it only serves files and fetches metadata. All listening /
+  # reading progress lives in ./audiobookshelf/config (SQLite) -- it is in backup.sh.
+  # PORT: the image listens on 80, which uid 1000 can't bind; pre-up.sh creates the dirs as 1000.
+  audiobookshelf:
+    image: ghcr.io/advplyr/audiobookshelf:2.38.0
+    container_name: audiobookshelf
+    user: "1000:1000"
+    labels:
+      - "autoheal=true"
+    environment:
+      - TZ=America/New_York
+      - PORT=13378
+    ports:
+      - "13378:13378"                            # all interfaces (see CLAUDE.md); the router forwards only 443
+    volumes:
+      - ./audiobookshelf/config:/config          # absdatabase.sqlite = users + progress
+      - ./audiobookshelf/metadata:/metadata      # covers, ABS's own backups, cache
+      - ${DATA_ROOT:-./data}/media/audiobooks:/audiobooks
+      - ${DATA_ROOT:-./data}/media/ebooks:/ebooks
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:13378/healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging: *default-logging
+    restart: unless-stopped
+
   # ── Public exposure lives in ../exposer ──────────────────────────────────────
   # Caddy (TLS + reverse proxy), DuckDNS and fail2ban were moved into their own
   # compose project at /home/rosurya/exposer so that this stack, ../immich and
