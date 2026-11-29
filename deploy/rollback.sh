@@ -13,4 +13,4 @@ good=$(cat "$dir/.deployed" 2>/dev/null || true)
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 git -C "$REPO" archive "$good" "stacks/$stack" "deploy" | tar -x -C "$tmp"
 log "rolling $stack back to ${good:0:7}"
-"$DEPLOY_DIR_SELF/deploy.sh" "$stack" --src "$tmp/stacks/$stack" --sha "$good" --no-backup
+SMOKE_SH="$tmp/deploy/smoke.sh" "$DEPLOY_DIR_SELF/deploy.sh" "$stack" --src "$tmp/stacks/$stack" --sha "$good" --no-backup

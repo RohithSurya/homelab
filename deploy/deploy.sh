@@ -87,8 +87,13 @@ dc up -d --remove-orphans --wait --wait-timeout 600
 if dc config --services | grep -qx gluetun; then
   gl_after=$(docker inspect -f '{{.Id}}' gluetun 2>/dev/null || true)
   if [ -n "$gl_before" ] && [ "$gl_before" != "$gl_after" ]; then
-    log "gluetun was recreated -> recreating prowlarr flaresolverr sonarr radarr chaptarr"
-    dc up -d --force-recreate --no-deps --wait --wait-timeout 300 prowlarr flaresolverr sonarr radarr chaptarr
+    # every service in gluetun's netns, read from THIS compose config -- a hard-coded list breaks a
+    # rollback to a version without the newest one (chaptarr)
+    mapfile -t netns < <(dc config --format json | python3 -c 'import json, sys
+for n, s in json.load(sys.stdin)["services"].items():
+    if s.get("network_mode") in ("service:gluetun", "container:gluetun"): print(n)')
+    log "gluetun was recreated -> recreating ${netns[*]}"
+    dc up -d --force-recreate --no-deps --wait --wait-timeout 300 "${netns[@]}"
   fi
 fi
 
@@ -99,7 +104,9 @@ if [ -x "$dir/post-deploy.sh" ]; then
 fi
 
 # 7. checks
-"$DEPLOY_DIR_SELF/smoke.sh" "$stack"
+# A rollback passes the rolled-back version's smoke.sh: the current one checks services that
+# version doesn't have (chaptarr's ping failed the 2026-11-29 rollback of a healthy stack).
+"${SMOKE_SH:-$DEPLOY_DIR_SELF/smoke.sh}" "$stack"
 
 [ -f "$dir/.deployed" ] && cp "$dir/.deployed" "$dir/.previous"
 echo "$sha" > "$dir/.deployed"
