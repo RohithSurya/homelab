@@ -171,8 +171,13 @@ audiobook and ebook copies of a work are separate **book** rows; root folders ar
   from the title (`M4B`/`MP3` -> audiobook, `EPUB` -> ebook), which is why the ABB titles carry `[M4B …]`.
 - **API is Readarr's `/api/v1`** (unit = `bookId`): `bridge.ARR_API`. `grab_info` keys are
   `chaptarr:book:<id>`, mark-failed is `POST /api/v1/history/failed/{id}` (one row per book: the bridge
-  marks every recorded id), give-up unmonitors via `PUT /api/v1/book/monitor`. The video-only import fix
-  (`check_imports`) skips it (`VIDEO_ARRS`). Supersede stays Radarr-only.
+  marks every recorded id), give-up unmonitors via `PUT /api/v1/book/monitor`. Supersede stays Radarr-only.
+- **Import fix covers Chaptarr** (`IMPORT_ARRS`, `_book_files`): Chaptarr imports a blackhole delivery by
+  its files' **tags**, so an M4B without an artist tag (common on AudioBook Bay) sits `importBlocked`
+  "Rejected: NO_MATCH" although its own manual import maps it fine (How to Love Better, 2026-11-29).
+  Blocked for `NO_MATCH` / unknown author -> `ManualImport` mapped ONLY to the grab's recorded
+  `bookId`: Chaptarr's own pick when it is that book, else (one recorded book) that book's author +
+  monitored edition. Queue read with `includeUnknownAuthorItems`.
 - **API key** is fixed by env (`Chaptarr__Auth__ApiKey`) from Bitwarden `MEDIA__CHAPTARR_API_KEY`, the
   same value media-bridge's `CHAPTARR_API_KEY` reads -- so a rebuild never changes it.
 - **Login** (env too): `Forms`, `DisabledForLocalAddresses` like Radarr/Prowlarr; the user/password

@@ -456,10 +456,11 @@ class EngineTest(unittest.TestCase):
         self.assertIn("&xl=999", FAKE.added_magnets[0])
         self.assertNotIn("xl=5", FAKE.added_magnets[0])
 
-    def test_chaptarr_delivery_not_watched_by_the_video_import_fix(self):
+    def test_chaptarr_delivery_is_watched_by_the_import_fix(self):
+        bridge.STATE_DIR.mkdir(parents=True, exist_ok=True)
         bridge.watch_import({"category": "chaptarr", "tid": "t1", "title": "x", "arr_keys": ["chaptarr:book:3"]},
                             self.tmp / "downloads/chaptarr/x")
-        self.assertFalse(bridge._watch_file().exists())
+        self.assertIn("t1", json.loads(bridge._watch_file().read_text()))
 
 
 class FakeResp:
@@ -707,6 +708,53 @@ class ImportFixTest(unittest.TestCase):
     def setup_orig(self):
         self.orig = bridge.arr_api
         self.addCleanup(setattr, bridge, "arr_api", self.orig)
+
+    def fake_chaptarr(self, queue, items):
+        self.posted = []
+
+        def api(cat, method, path, params=None, body=None, timeout=60):
+            if path == "/queue":
+                self.assertEqual(params.get("includeUnknownAuthorItems"), "true")
+                return {"records": queue}
+            if path == "/manualimport":
+                return items
+            if path == "/edition":
+                return [{"id": 90, "monitored": False}, {"id": 91, "monitored": True}]
+            if path == "/book/7":
+                return {"id": 7, "authorId": 3}
+            if method == "POST":
+                self.posted.append(body)
+                return {}
+            raise AssertionError(path)
+        bridge.arr_api = api
+        bridge._import_checked_at = 0
+
+    def test_chaptarr_no_match_imports_to_the_recorded_book(self):
+        # AudioBook Bay M4B without an artist tag: Chaptarr's watch-folder import says NO_MATCH,
+        # its manual import maps it right (How to Love Better, 2026-11-29)
+        self.setup_orig()
+        rel = "How to Love Better - Yung Pueblo [M4B 64 Kbps]"
+        self.watch("chaptarr", rel, ["chaptarr:book:7"])
+        m4b = {"path": f"/data/downloads/chaptarr/{rel}/a.m4b", "quality": {"q": 12}, "book": {"id": 7},
+               "author": {"id": 3}, "editionId": 91}
+        cover = {"path": f"/data/downloads/chaptarr/{rel}/cover.jpg", "additionalFile": True, "quality": {}}
+        self.fake_chaptarr([self.blocked(rel, "Rejected: NO_MATCH")], [m4b, cover])
+        bridge.check_imports()
+        (cmd,) = self.posted
+        self.assertEqual(cmd["name"], "ManualImport")
+        self.assertEqual([(f["bookId"], f["authorId"], f["editionId"], f["downloadId"]) for f in cmd["files"]],
+                         [(7, 3, 91, "D1")])
+
+    def test_chaptarr_file_it_put_elsewhere_goes_to_the_one_recorded_book(self):
+        self.setup_orig()
+        rel = "Some Book - Someone [MP3]"
+        self.watch("chaptarr", rel, ["chaptarr:book:7"])
+        other = {"path": f"/data/downloads/chaptarr/{rel}/a.mp3", "quality": {"q": 2}, "book": {"id": 99},
+                 "author": {"id": 50}, "editionId": 5}
+        self.fake_chaptarr([self.blocked(rel, "Unknown Author")], [other])
+        bridge.check_imports()
+        self.assertEqual([(f["bookId"], f["authorId"], f["editionId"]) for f in self.posted[0]["files"]],
+                         [(7, 3, 91)])
 
     def test_series_title_mismatch_imports_recorded_episodes_only(self):
         self.setup_orig()
