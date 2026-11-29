@@ -46,7 +46,7 @@ gluetun rule, smoke checks, auto-rollback). On the HP the stack lives in **`/srv
 docker compose up -d                              # bring up / apply compose changes
 docker compose up -d --build media-bridge         # rebuild the custom service after editing its .py
 docker compose logs -f media-bridge               # follow its logs ([bridge]/[seedr]/[reaper]/[movierulz]/[tamilmv]/[youtube] tags)
-docker restart prowlarr flaresolverr sonarr radarr  # REQUIRED after any gluetun restart (see below)
+docker restart prowlarr flaresolverr sonarr radarr chaptarr  # REQUIRED after any gluetun restart (see below)
 ```
 
 There is no build/lint tooling — `media-bridge` is a small Python package run directly
@@ -60,7 +60,7 @@ Secrets come from `.env` (gitignored); see `.env.example` for the required keys.
 ## Architecture: the VPN namespace
 
 `gluetun` (Proton VPN, WireGuard, kill switch) is the network anchor. The **indexer-facing** apps —
-`prowlarr` (9696), `flaresolverr` (8191), `sonarr` (8989), `radarr` (7878) — run with
+`prowlarr` (9696), `flaresolverr` (8191), `sonarr` (8989), `radarr` (7878), `chaptarr` (8789) — run with
 `network_mode: "service:gluetun"`, so they share gluetun's network namespace and exit IP, and their
 ports are published *on the gluetun service*, not their own. They also `depends_on` gluetun being
 `service_healthy`.
@@ -69,14 +69,14 @@ Consequences that drive most edits here:
 - **Adding a VPN-routed container**: give it `network_mode: "service:gluetun"`,
   `depends_on: gluetun (service_healthy)`, and publish its ports on the gluetun service block.
 - **Restart gotcha**: restarting gluetun recreates its netns and silently breaks every dependent
-  container. After any gluetun restart you MUST `docker restart prowlarr flaresolverr sonarr radarr`
+  container. After any gluetun restart you MUST `docker restart prowlarr flaresolverr sonarr radarr chaptarr`
   (or `docker compose down && up -d`). `media-bridge` and `jellyfin` are unaffected — and the
   `media-bridge` host-published feeds (movierulz Torznab `8002`, youtube grabber `8003`, tamilmv Torznab `8005`) keep serving,
   since they are published on the host, not on gluetun.
 - **Recreate ≠ restart**: the dependents join gluetun by container ID (`container:<id>`), so after
   gluetun is *recreated* (compose change, image bump) `docker restart` can't fix them — recreate them
   too: `docker compose up -d --force-recreate --no-deps gluetun`, wait for healthy, then
-  `docker compose up -d --force-recreate --no-deps prowlarr flaresolverr sonarr radarr`.
+  `docker compose up -d --force-recreate --no-deps prowlarr flaresolverr sonarr radarr chaptarr`.
 - **gluetun's built-in HTTP proxy** (`HTTPPROXY=on`, `:8888`, since 2026-09-30) lets off-VPN containers
   make individual requests from the VPN exit IP via `http://gluetun:8888` (tamilmv crawler:
   `TAMILMV_HTTP_PROXY`). Not published on the host — reachable only from docker networks.
@@ -152,11 +152,50 @@ serves `data/media/audiobooks` and `data/media/ebooks`. Goal (user, 2026-11-29):
   keeps ABS's own consistent snapshots in `metadata/backups/` (ABS: daily 03:30, 7 kept, set in the
   UI) — **restore from those** (Settings → Backups, or unzip the `.audiobookshelf` file).
 - **Ebooks as EPUB**: ABS tracks reading progress only for EPUB and PDF (MOBI/AZW3 open but don't sync).
-- Folder layout ABS matches on: `Author/Series/NN - Title/` (files inside). Drop files there by hand
-  until acquisition is automated (Chaptarr, planned).
+- Folder layout ABS matches on: `Author/Series/NN - Title/` (files inside). Chaptarr writes it (below);
+  dropping a folder in by hand works too.
 - `PORT=13378` inside the container because uid 1000 can't bind the image's default `:80`.
   `pre-up.sh` (run by `deploy.sh` before the backup + `up`) creates its bind-mount dirs owned by
   1000 — Docker would create a missing one as root and ABS couldn't write it.
+
+## Chaptarr + AudioBookBay (acquisition for Audiobookshelf, since 2026-11-29)
+
+**Chaptarr** (`chaptarr/chaptarr`, `:8789`, in gluetun's netns) is the *arr for audiobooks and ebooks
+-- a Readarr fork (Readarr was archived 2025-06; its metadata server is gone). One instance, both formats:
+audiobook and ebook copies of a work are separate **book** rows; root folders are
+`/data/media/audiobooks` and `/data/media/ebooks` (= Audiobookshelf's libraries).
+- **Download client: Torrent Blackhole** -> media-bridge category **`chaptarr`**: torrent folder
+  `/data/blackhole/chaptarr`, watch folder `/data/downloads/chaptarr`, *Save Magnet Files* on (`.magnet`),
+  *Read Only* off. Blackhole grabs carry **no downloadId**, so Chaptarr matches an import **only by the
+  folder name** -- the bridge's delivery under the release name is what makes it work. The format comes
+  from the title (`M4B`/`MP3` -> audiobook, `EPUB` -> ebook), which is why the ABB titles carry `[M4B …]`.
+- **API is Readarr's `/api/v1`** (unit = `bookId`): `bridge.ARR_API`. `grab_info` keys are
+  `chaptarr:book:<id>`, mark-failed is `POST /api/v1/history/failed/{id}` (one row per book: the bridge
+  marks every recorded id), give-up unmonitors via `PUT /api/v1/book/monitor`. The video-only import fix
+  (`check_imports`) skips it (`VIDEO_ARRS`). Supersede stays Radarr-only.
+- **API key** is fixed by env (`Chaptarr__Auth__ApiKey`) from Bitwarden `MEDIA__CHAPTARR_API_KEY`, the
+  same value media-bridge's `CHAPTARR_API_KEY` reads -- so a rebuild never changes it.
+- **Prowlarr**: add Chaptarr as a **Readarr**-type application (`http://localhost:8789` from Prowlarr's
+  side -- same netns). Structurally compatible (same `/api/v1/indexer` shape); Chaptarr warns that
+  Prowlarr-proxied indexers don't get narrator metadata.
+- **Naming** (Settings -> Media Management): author folder `{Author Name}`, book
+  `{Book Series}/{Book SeriesPosition:00 - }{Book Title}/{Book Title}{ (PartNumber:smart)}` -> the
+  `Author/Series/NN - Title/` layout Audiobookshelf reads; an empty series drops its folder level.
+- **Seeding**: public grabs need nothing. **MyAnonamouse** (when the account exists): `myanonamouse=72h`
+  is already in `SEED_RULES`; tag its Prowlarr indexer `home-egress` with an ASN-locked `mam_id`;
+  register the seedbox IP with MAM; mind the 20-unsatisfied cap in the first two weeks (don't monitor
+  whole authors).
+
+**AudioBookBay** is not in Prowlarr: it was removed in 2023 because the site answers Prowlarr's
+User-Agent with a **404**. A browser UA gets 200 (no Cloudflare), and the book page shows the info hash
+without login. So **`prowlarr-custom/audiobookbay-custom.yml`** (our Cardigann definition, bind-mounted
+as one file into `prowlarr/config/Definitions/Custom/`) sends a browser UA, searches `/?s=<q>&tt=1`
+(3 pages, 9 rows each), titles results `<Title> - <Author> [<format> <bitrate>]`, and reads the hash
+from the book page at grab time (Prowlarr builds the magnet; the bridge adds its public trackers).
+Seeders are a fixed 1 (ABB shows none). Tested 2026-11-29 with a throwaway Prowlarr in gluetun's netns:
+search, RSS (empty query = newest 27) and the magnet redirect. **Domain moved** -> put the new one first
+under `links` (Prowlarr reads definitions at start: a deploy recreates it). **EBookBay** (`ebookbay`,
+ABB's sister site) is built into Prowlarr for ebooks.
 
 ## Jellyfin: official image on a LinuxServer directory layout
 

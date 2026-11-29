@@ -69,8 +69,9 @@ STATE_DIR = DATA / "blackhole" / ".bridge-state"
 # the watch folder itself let a slow or retrying fetch be imported half-done. It sits beside
 # the category folders (never inside one), on the same filesystem, so the final rename is atomic.
 INCOMING = DATA / "downloads" / ".incoming"
-CATEGORIES = ["sonarr", "radarr", "fresh", "fresh-en"]  # fresh / fresh-en: Latest Releases / Latest Hollywood
-# (fresh.py, fresh_en.py) -- no *arr; those modules place the files
+CATEGORIES = ["sonarr", "radarr", "chaptarr", "fresh", "fresh-en"]  # chaptarr: audiobooks + ebooks
+# fresh / fresh-en: Latest Releases / Latest Hollywood (fresh.py, fresh_en.py) -- no *arr; those
+# modules place the files
 ROUTE_SPEC = os.environ.get("BRIDGE_ROUTE", "*:seedr")
 DEFAULT_BACKEND = "seedr"  # state files written before backends existed carry no "backend" key
 
@@ -151,7 +152,16 @@ UNAVAILABLE_ALERT = int(os.environ.get("UNAVAILABLE_ALERT", "7200"))
 ARR = {
     "radarr": (os.environ.get("RADARR_URL"), os.environ.get("RADARR_API_KEY")),
     "sonarr": (os.environ.get("SONARR_URL"), os.environ.get("SONARR_API_KEY")),
+    "chaptarr": (os.environ.get("CHAPTARR_URL"), os.environ.get("CHAPTARR_API_KEY")),
 }
+# Chaptarr is a Readarr fork: /api/v1, and its unit is a book (bookId). Same history shape
+# (eventType 1 = grabbed, sourceTitle, data.indexer) and POST history/failed/{id} as v3.
+ARR_API = {"radarr": "v3", "sonarr": "v3", "chaptarr": "v1"}
+VIDEO_ARRS = ("radarr", "sonarr")  # the import fix (ManualImport, title mapping) is video-only
+
+
+def api(cat, url):
+    return f"{url}/api/{ARR_API.get(cat, 'v3')}"
 
 
 def log(msg):
@@ -247,7 +257,7 @@ def grab_info(cat, release_name):
         return None
     try:
         h = requests.get(
-            f"{url}/api/v3/history",
+            f"{api(cat, url)}/history",
             params={"eventType": 1, "pageSize": 200, "sortKey": "date", "sortDirection": "descending"},
             headers={"X-Api-Key": key},
             timeout=30,
@@ -261,6 +271,8 @@ def grab_info(cat, release_name):
         rows = [r for r in rows if r["date"][:16] == newest]
         if cat == "radarr":
             keys = sorted({f"radarr:movie:{r['movieId']}" for r in rows if r.get("movieId")})
+        elif cat == "chaptarr":  # one grabbed row per book of the release
+            keys = sorted({f"chaptarr:book:{r['bookId']}" for r in rows if r.get("bookId")})
         else:
             keys = sorted({f"sonarr:episode:{r['episodeId']}" for r in rows if r.get("episodeId")})
         return {
@@ -451,7 +463,7 @@ def arr_api(cat, method, path, params=None, body=None, timeout=60):
     url, key = ARR.get(cat, (None, None))
     if not url or not key:
         raise RuntimeError(f"{cat} not configured")
-    r = requests.request(method, f"{url}/api/v3{path}", params=params, json=body,
+    r = requests.request(method, f"{api(cat, url)}{path}", params=params, json=body,
                          headers={"X-Api-Key": key}, timeout=timeout)
     r.raise_for_status()
     return r.json() if r.content else None
@@ -463,7 +475,7 @@ def _watch_file():
 
 def watch_import(rec, dest):
     """Remember a delivery so check_imports can fix a title-mismatch block on it."""
-    if not IMPORT_FIX or not rec.get("arr_keys"):
+    if not IMPORT_FIX or not rec.get("arr_keys") or rec.get("category") not in VIDEO_ARRS:
         return
     try:
         f = _watch_file()
@@ -605,6 +617,9 @@ def unmonitor(cat, keys):
         if cat == "radarr":
             r = requests.put(f"{url}/api/v3/movie/editor", json={"movieIds": ids, "monitored": False},
                              headers={"X-Api-Key": key}, timeout=30)
+        elif cat == "chaptarr":
+            r = requests.put(f"{api(cat, url)}/book/monitor", json={"bookIds": ids, "monitored": False},
+                             headers={"X-Api-Key": key}, timeout=30)
         else:
             r = requests.put(f"{url}/api/v3/episode/monitor", json={"episodeIds": ids, "monitored": False},
                              headers={"X-Api-Key": key}, timeout=30)
@@ -714,7 +729,7 @@ def arr_mark_failed(cat, release_name, history_ids=None):
         for hid in history_ids:
             try:
                 requests.post(
-                    f"{url}/api/v3/history/failed/{hid}", headers={"X-Api-Key": key}, timeout=30
+                    f"{api(cat, url)}/history/failed/{hid}", headers={"X-Api-Key": key}, timeout=30
                 ).raise_for_status()
                 ok = True
             except Exception as e:
@@ -724,7 +739,7 @@ def arr_mark_failed(cat, release_name, history_ids=None):
             return True
     try:
         h = requests.get(
-            f"{url}/api/v3/history",
+            f"{api(cat, url)}/history",
             params={
                 "eventType": 1,
                 "pageSize": 100,
@@ -748,7 +763,7 @@ def arr_mark_failed(cat, release_name, history_ids=None):
             log(f"    (warn) no grabbed history match for '{release_name}' in {cat}")
             return False
         requests.post(
-            f"{url}/api/v3/history/failed/{hid}", headers={"X-Api-Key": key}, timeout=30
+            f"{api(cat, url)}/history/failed/{hid}", headers={"X-Api-Key": key}, timeout=30
         ).raise_for_status()
         log(f"    marked {cat} history {hid} failed -> blocklist + auto re-search")
         return True

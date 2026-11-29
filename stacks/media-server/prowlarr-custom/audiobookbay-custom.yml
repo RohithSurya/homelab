@@ -1,0 +1,133 @@
+---
+# AudioBook Bay -- custom Prowlarr definition, kept in the repo and bind-mounted into
+# /config/Definitions/Custom/ (docker-compose.yaml, prowlarr service). See CLAUDE.md "AudioBookBay".
+#
+# Prowlarr dropped ABB in 2023 ("User Agent blocked"): the site answers Prowlarr's own UA with a 404.
+# A browser UA (search.headers) gets 200 with no Cloudflare. Checked 2026-11-29 through gluetun.
+# Search rows carry title, format/bitrate, size and post date; the info hash is only on the book
+# page, so `download` reads it there (no login needed) and Prowlarr builds the magnet.
+# Modelled on Prowlarr's own ebookbay.yml (EBookBay is ABB's sister site, same engine).
+# Domain moved? Put the new one first under `links`.
+id: audiobookbay-custom
+name: AudioBook Bay (custom)
+description: "AudioBook Bay (ABB) is a Public Torrent Tracker for AUDIOBOOKS"
+language: en-US
+type: public
+encoding: UTF-8
+requestDelay: 2
+links:
+  - https://audiobookbay.lu/
+  - https://audiobookbay.is/
+  - https://audiobookbay.se/
+  - https://audiobookbay.fi/
+  - https://audiobookbay.ws/
+
+caps:
+  categorymappings:
+    - {id: audiobook, cat: Audio/Audiobook, desc: "Audiobooks"}
+
+  modes:
+    search: [q]
+    book-search: [q]
+
+settings: []
+
+download:
+  infohash:
+    hash:
+      selector: td:contains("Info Hash:") ~ td
+      filters:
+        - name: regexp
+          args: ([A-Fa-f0-9]{40})
+    title:
+      selector: div.postTitle h1
+      filters:
+        - name: trim
+        - name: validfilename
+
+search:
+  paths:
+    # 9 results per page: up to 27 per query. https://audiobookbay.lu/page/2/?s=hail+mary&tt=1
+    - path: /
+    - path: "page/2/"
+    - path: "page/3/"
+  keywordsfilters:
+    - name: tolower
+    - name: re_replace
+      args: ["[^\\w]+", " "]
+  inputs:
+    s: "{{ .Keywords }}"
+    tt: 1
+
+  headers:
+    User-Agent: ["Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"]
+
+  rows:
+    selector: div.post:has(div.postTitle h2 a)
+
+  fields:
+    category:
+      text: audiobook
+    title_name:
+      selector: div.postTitle h2 a
+      filters:
+        - name: trim
+    format:
+      selector: div.postContent
+      optional: true
+      default: ""
+      filters:
+        - name: regexp
+          args: "Format:\\s*([A-Za-z0-9]+)"
+    bitrate:
+      selector: div.postContent
+      optional: true
+      default: ""
+      filters:
+        - name: regexp
+          args: "Bitrate:\\s*([\\d.]+\\s*[KkMm]bps)"
+    title:
+      # "Project Hail Mary - Andy Weir [M4B 128 Kbps]": the format/bitrate tells the *arr the quality
+      # (Prowlarr's templates can't nest `if`: build it whole, then drop an empty "[ ]" / stray space)
+      text: "{{ .Result.title_name }} [{{ .Result.format }} {{ .Result.bitrate }}]"
+      filters:
+        - name: re_replace
+          args: ["\\s+\\]", "]"]
+        - name: re_replace
+          args: ["\\s*\\[\\]$", ""]
+    details:
+      selector: div.postTitle h2 a
+      attribute: href
+    download:
+      selector: div.postTitle h2 a
+      attribute: href
+    poster:
+      selector: div.postContent img[src^="http"]
+      attribute: src
+      optional: true
+    date:
+      selector: div.postContent
+      optional: true
+      default: now
+      filters:
+        - name: regexp
+          args: "Posted:\\s*(\\d{1,2} \\w{3} \\d{4})"
+        - name: dateparse
+          args: "2 Jan 2006"
+    size:
+      selector: div.postContent
+      optional: true
+      default: 0
+      filters:
+        - name: regexp
+          args: "File Size:\\s*([\\d.,]+\\s*[KMGT]B)"
+    seeders:
+      # ABB shows no swarm counts; 1 keeps minimum-seeders from dropping every result
+      text: 1
+    leechers:
+      text: 1
+    downloadvolumefactor:
+      text: 0
+    uploadvolumefactor:
+      text: 1
+# WordPress

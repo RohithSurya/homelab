@@ -14,8 +14,8 @@ services:
     # of releases (it was newer than v3.41.3 when this was pinned), which is the wrong trade
     # for the VPN kill switch every indexer-facing container depends on.
     # Updating this is never automatic: recreating gluetun makes a NEW container id, which
-    # orphans the four netns dependents. They must be named in the SAME compose command:
-    #   docker compose up -d --pull always gluetun prowlarr flaresolverr sonarr radarr
+    # orphans the five netns dependents. They must be named in the SAME compose command:
+    #   docker compose up -d --pull always gluetun prowlarr flaresolverr sonarr radarr chaptarr
     image: qmcgaw/gluetun:v3.41.3
     logging: *default-logging
     labels:
@@ -52,6 +52,7 @@ services:
       - 8191:8191                                # flaresolverr (moved here from flaresolverr)
       - 8989:8989                                # sonarr (moved here from sonarr)
       - 7878:7878                                # radarr (moved here from radarr)
+      - 8789:8789                                # chaptarr (audiobooks + ebooks)
     restart: unless-stopped
 
   prowlarr:
@@ -71,6 +72,9 @@ services:
       - TZ=Etc/UTC
     volumes:
       - ./prowlarr/config:/config                # prowlarr config persisted in-project
+      # AudioBook Bay: our own Cardigann definition (Prowlarr dropped ABB in 2023 -- the site 404s
+      # its User-Agent). One FILE, not the folder: Custom/ also holds hand-made definitions.
+      - ./prowlarr-custom/audiobookbay-custom.yml:/config/Definitions/Custom/audiobookbay-custom.yml:ro
     depends_on:
       gluetun:
         condition: service_healthy
@@ -138,6 +142,36 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Chaptarr -- the *arr for audiobooks + ebooks (Readarr fork; Readarr itself was archived 2025-06).
+  # In gluetun's netns like Sonarr/Radarr (indexer-facing). Download client: Torrent Blackhole ->
+  # media-bridge category `chaptarr` (blackhole/chaptarr -> downloads/chaptarr). Root folders =
+  # Audiobookshelf's libraries, data/media/{audiobooks,ebooks}. See CLAUDE.md "Chaptarr".
+  # No `user:` -- its entrypoint (not s6) drops to PUID/PGID itself and fixes /config ownership.
+  chaptarr:
+    image: chaptarr/chaptarr:0.9.1000
+    logging: *default-logging
+    container_name: chaptarr
+    network_mode: "service:gluetun"
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - UMASK=002
+      - TZ=America/New_York
+      - Chaptarr__Auth__ApiKey=${CHAPTARR_API_KEY}   # same key media-bridge uses (Bitwarden)
+    volumes:
+      - ./chaptarr/config:/config
+      - ${DATA_ROOT:-./data}:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8789/ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      gluetun:
+        condition: service_healthy
+    restart: unless-stopped
+
   # ── media-bridge: three custom services in one container ──────────────────────
   # seedr blackhole bridge + jellyfin-reaper + movierulz scraper/Torznab feed.
   # NOT behind the VPN (default bridge net) -> seedr's CDN downloads stay direct/fast.
@@ -184,7 +218,7 @@ services:
       #     exceeds its backend's cap (Seedr: 48h) waits in the blackhole instead of being sent.
       #     iptorrents: 1.0|336h since VIP (H&R-exempt) ended 2026-10-25; it was 48h before.
       #     private-default covers unknown trackers and stays strictest.
-      - SEED_RULES=hd-space=48h,iptorrents=1.0|336h,torrenthaven=120h,retrotoon=72h,czteam=1.0|72h,private-default=336h
+      - SEED_RULES=hd-space=48h,iptorrents=1.0|336h,torrenthaven=120h,retrotoon=72h,czteam=1.0|72h,myanonamouse=72h,private-default=336h
       # --- pulls home (puller.py): tuned SFTP (16 MiB window, 255 KiB requests, AES-GCM) fills the
       #     box's shared uplink (~40 MB/s evenings) with 1-2 streams per big file; small files (scene
       #     RAR volumes) go 4 at a time (11.7 -> 36.6 MB/s). Measured 2026-09-26. Never start a pull
@@ -223,6 +257,8 @@ services:
       - RADARR_URL=http://gluetun:7878
       - RADARR_API_KEY=${RADARR_API_KEY}
       - SONARR_URL=http://gluetun:8989
+      - CHAPTARR_URL=http://gluetun:8789          # Readarr-style /api/v1 (bridge.ARR_API)
+      - CHAPTARR_API_KEY=${CHAPTARR_API_KEY}
       - SONARR_API_KEY=${SONARR_API_KEY}
       - JELLYFIN_URL=http://host.docker.internal:8096   # jellyfin is host-net -> via host gateway
       - JELLYFIN_API_KEY=${JELLYFIN_API_KEY}            # mint in Jellyfin UI: Dashboard -> API Keys

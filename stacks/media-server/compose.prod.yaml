@@ -17,6 +17,8 @@ services:
     volumes: [*data]
   radarr:
     volumes: [*data]
+  chaptarr:
+    volumes: [*data]
   media-bridge:
     volumes: [*data]
   bazarr:

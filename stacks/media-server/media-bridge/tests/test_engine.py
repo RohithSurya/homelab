@@ -115,6 +115,9 @@ backends._instances["fake"] = FAKE
 backends._instances["seedr"] = FAKE  # legacy recs without a backend key
 
 import bridge  # noqa: E402
+
+# EngineTest.setUp stubs these on the module; ChaptarrApiTest needs the real ones
+REAL_MARK_FAILED, REAL_UNMONITOR = bridge.arr_mark_failed, bridge.unmonitor
 import bridgelog  # noqa: E402
 import puller  # noqa: E402
 import trackers  # noqa: E402
@@ -413,6 +416,96 @@ class EngineTest(unittest.TestCase):
         bridge.state_file("sonarr", legacy["title"]).write_text(json.dumps(legacy))
         bridge.check_completions()
         self.assertEqual(self.rec("Legacy S01E01").get("last_progress"), 50.0)
+
+    # --- chaptarr (audiobooks + ebooks) ---------------------------------------------------------
+
+    def test_chaptarr_drop_delivered_under_release_name(self):
+        self.bh = self.tmp / "blackhole" / "chaptarr"
+        self.bh.mkdir(parents=True)
+        name = "Project Hail Mary - Andy Weir [M4B 128 Kbps]"
+        self.drop(name)
+        self.loop()
+        FAKE.t[f"h-{name}"]["done"] = True
+        self.loop()
+        self.loop()
+        self.assertTrue((self.tmp / "downloads" / "chaptarr" / name).is_dir())
+        self.assertNotIn(name, self.recs())
+
+    def test_chaptarr_delivery_not_watched_by_the_video_import_fix(self):
+        bridge.watch_import({"category": "chaptarr", "tid": "t1", "title": "x", "arr_keys": ["chaptarr:book:3"]},
+                            self.tmp / "downloads/chaptarr/x")
+        self.assertFalse(bridge._watch_file().exists())
+
+
+class FakeResp:
+    def __init__(self, data=None):
+        self.data, self.content = data, b"{}"
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self.data
+
+
+class ChaptarrApiTest(unittest.TestCase):
+    """Chaptarr is a Readarr fork: /api/v1, history rows carry bookId, books unmonitor in bulk."""
+
+    REL = "Project Hail Mary - Andy Weir [M4B 128 Kbps]"
+
+    def setUp(self):
+        self.calls = []
+        self.orig = (bridge.ARR, bridge.requests.get, bridge.requests.post, bridge.requests.put)
+        bridge.ARR = {"chaptarr": ("http://gluetun:8789", "k")}
+        rows = [  # one grabbed row per book of the release, same minute; and an older unrelated grab
+            {"id": 41, "bookId": 7, "authorId": 2, "sourceTitle": self.REL, "date": "2026-11-29T20:01:05Z",
+             "eventType": "grabbed", "data": {"indexer": "AudioBook Bay (custom) (Prowlarr)"}},
+            {"id": 40, "bookId": 9, "authorId": 2, "sourceTitle": "Artemis - Andy Weir [MP3]",
+             "date": "2026-11-28T10:00:00Z", "eventType": "grabbed", "data": {"indexer": "x"}},
+        ]
+
+        def get(url, params=None, headers=None, timeout=None):
+            self.calls.append(("GET", url, params, None))
+            return FakeResp({"records": rows})
+
+        def post(url, headers=None, timeout=None, json=None):
+            self.calls.append(("POST", url, None, json))
+            return FakeResp({})
+
+        def put(url, json=None, headers=None, timeout=None):
+            self.calls.append(("PUT", url, None, json))
+            return FakeResp([])
+
+        bridge.requests.get, bridge.requests.post, bridge.requests.put = get, post, put
+
+    def tearDown(self):
+        bridge.ARR, bridge.requests.get, bridge.requests.post, bridge.requests.put = self.orig
+
+    def test_grab_info_reads_v1_history_and_book_keys(self):
+        info = bridge.grab_info("chaptarr", self.REL)
+        self.assertEqual(self.calls[0][1], "http://gluetun:8789/api/v1/history")
+        self.assertEqual(self.calls[0][2]["eventType"], 1)
+        self.assertEqual(info, {"indexer": "AudioBook Bay (custom) (Prowlarr)", "history_ids": [41],
+                                "keys": ["chaptarr:book:7"]})
+
+    def test_mark_failed_by_history_id_uses_v1(self):
+        self.assertTrue(REAL_MARK_FAILED("chaptarr", self.REL, [41]))
+        self.assertEqual(self.calls, [("POST", "http://gluetun:8789/api/v1/history/failed/41", None, None)])
+
+    def test_mark_failed_by_name_uses_v1(self):
+        self.assertTrue(REAL_MARK_FAILED("chaptarr", self.REL))
+        self.assertEqual([c[:2] for c in self.calls], [("GET", "http://gluetun:8789/api/v1/history"),
+                                                       ("POST", "http://gluetun:8789/api/v1/history/failed/41")])
+
+    def test_unmonitor_books(self):
+        self.assertTrue(REAL_UNMONITOR("chaptarr", ["chaptarr:book:7", "chaptarr:book:9"]))
+        self.assertEqual(self.calls, [("PUT", "http://gluetun:8789/api/v1/book/monitor", None,
+                                       {"bookIds": [7, 9], "monitored": False})])
+
+    def test_radarr_still_v3(self):
+        bridge.ARR = {"radarr": ("http://gluetun:7878", "k")}
+        REAL_MARK_FAILED("radarr", "x", [5])
+        self.assertEqual(self.calls[0][1], "http://gluetun:7878/api/v3/history/failed/5")
 
 
 if __name__ == "__main__":
