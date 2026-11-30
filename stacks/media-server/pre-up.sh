@@ -13,3 +13,13 @@ for d in audiobookshelf/config audiobookshelf/metadata \
          "$data_root/blackhole/chaptarr" "$data_root/downloads/chaptarr"; do
   [ -d "$d" ] || install -d -o 1000 -g 1000 -m 775 "$d"
 done
+
+# Storyteller's token-signing key: generated once, never in git or Bitwarden (it only signs its own
+# login tokens -- losing it just logs everyone out). Kept with its state, so it is backed up with it.
+for d in storyteller storyteller-models; do
+  [ -d "$d" ] || install -d -o 1000 -g 1000 -m 775 "$d"
+done
+if [ ! -s storyteller/secret_key ]; then
+  (umask 077; head -c 32 /dev/urandom | base64 > storyteller/secret_key)
+  chown 1000:1000 storyteller/secret_key
+fi
