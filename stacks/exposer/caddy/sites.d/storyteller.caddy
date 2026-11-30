@@ -1,0 +1,11 @@
+# Storyteller -- read-along books (audio + text in sync), media-server stack on the HP (:8001).
+# Public because the user reads along on the Mac away from home (and Tailscale stays available).
+# The access log is not optional: the fail2ban `storyteller` jail tails it (see its filter for why
+# it counts login ATTEMPTS, not failures).
+storyteller.rosurya.duckdns.org {
+	import geo_filter
+	import waf
+	import security_headers
+	import access_log storyteller
+	reverse_proxy 10.0.0.64:8001   # Storyteller runs on the HP (homelab pipeline)
+}
