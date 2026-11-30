@@ -551,12 +551,13 @@ services:
     logging: *default-logging
     restart: unless-stopped
 
-  # Storyteller (TRIAL, one book) -- builds a "readaloud" EPUB (EPUB 3 + Media Overlays: the audio and
+  # Storyteller -- builds a "readaloud" EPUB (EPUB 3 + Media Overlays: the audio and
   # per-sentence timings inside the book) from an audiobook + its EPUB, so a reader highlights the spoken
   # sentence and turns pages with the narration. For live read-along on the user's Mac (its web reader,
   # Chromium) -- the iPhone already has AudioBooth's Read Along. CLAUDE.md "Storyteller".
   # Stable v2 by digest (only the moving `web-v2` tag is published; this digest = v2.14.23, 2026-11-30).
-  # CPU only (the Intel iGPU paths are slower). LAN/Tailscale only -- never behind Caddy.
+  # CPU only (the Intel iGPU paths are slower). Public at storyteller.rosurya.duckdns.org via exposer's
+  # Caddy (geo filter + WAF + fail2ban jail `storyteller`); LAN + Tailscale on :8001 too.
   # Reads the audiobook library READ-ONLY in place; its readalouds stay in ./storyteller/assets.
   # No `user:` -- its entrypoint refuses it and drops to PUID/PGID itself.
   storyteller:
@@ -569,7 +570,7 @@ services:
       - STORYTELLER_SECRET_KEY_FILE=/data/secret_key   # generated once by pre-up.sh
       - ENABLE_WEB_READER=true
     ports:
-      - "8001:8001"                                # LAN + Tailscale only (router forwards only 443)
+      - "8001:8001"                                # all interfaces; the public name goes through exposer's Caddy
     volumes:
       - ./storyteller:/data                        # storyteller.db, assets (readalouds), transcriptions
       - ./storyteller-models:/home/storyteller/.local/share/ghost-story   # Whisper models, survive recreates

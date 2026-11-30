@@ -267,13 +267,19 @@ User habit: listens while driving, later reads the ebook (and sometimes listens 
   (Account -> My Integrations -> Audiobookshelf) live in its UI. Pairs: Discover -> Scan Library -> Match All.
   Its own KOReader sync server (`KOSYNC_ENABLED`) is off -- the path for a Kobo later.
 
-## Storyteller (read-along on the laptop, TRIAL since 2026-11-30)
+## Storyteller (read-along on the laptop, since 2026-11-30)
 
 `storyteller` (`registry.gitlab.com/storyteller-platform/storyteller:web-v2@sha256:…`, LAN/Tailscale
 `http://10.0.0.64:8001`, off the VPN) turns an audiobook + its EPUB into a **readaloud** (EPUB 3 + Media
 Overlays: the audio and per-sentence timings inside the book), so a reader highlights the spoken sentence and
-turns pages with the narration. Wanted for the user's **Mac** (its web reader, in Chrome/Edge -- Safari has audio
-quirks); the iPhone already has AudioBooth's Read Along. Trial on one book (*How to Know a Person*).
+turns pages with the narration. For the user's **Mac** (its web reader, in Chrome/Edge -- Safari has audio
+quirks); the iPhone already has AudioBooth's Read Along. Trialled on *How to Know a Person* (7.5 h book: 34.5 min to
+process, ~1.4 GB peak RAM, 104 MB readaloud) and made permanent the same day ("It is good on mac").
+- **Public at `https://storyteller.rosurya.duckdns.org`** (user decision, 2026-11-30): exposer
+  `caddy/sites.d/storyteller.caddy` (geo filter + WAF) + fail2ban jail `storyteller`, which counts login
+  **attempts** (`POST /login` is a server action that answers 200 either way) and app logins `POST
+  /api/v2/token` -> 401. LAN `http://10.0.0.64:8001` and Tailscale `http://100.110.179.59:8001` work too.
+  Setting `webUrl` = the public URL (its links / QR sign-in).
 - **Stable v2, pinned by digest**: only moving tags are published (`web-v2` = `latest` = v2.14.23 on
   2026-11-30). v3 (beta.61, much faster CTC aligner) has no v2->v3 upgrade guide yet -- don't move to it casually.
 - **CPU only**, `mem_limit: 6g`, `cpus: 4` (docs ask 8 GB; ~7.8 GB was free). Settings (UI): Whisper `tiny`,
@@ -285,9 +291,13 @@ quirks); the iPhone already has AudioBooth's Read Along. Trial on one book (*How
   and bookpair.
 - **Secret**: `storyteller/secret_key`, generated once by `pre-up.sh` (only signs its own login tokens).
   No `user:` -- the entrypoint refuses it and drops to `PUID`/`PGID` 1000 itself.
-- **Sync**: BookBridge's Storyteller link (`http://storyteller:8001`, per-reader Storyteller login under
-  Account -> My Integrations) carries the position between Storyteller and ABS (AudioBooth). Unverified until
-  the trial. Fallback reader on the Mac: **Thorium** (Activate Readaloud) -- solid, but it doesn't sync.
+- **Sync** (verified 2026-11-30): BookBridge links the Storyteller book to its ABS item (`books.storyteller_uuid`)
+  and moves the position both ways -- reading on the Mac at 7.17 % was written to ABS as 28:44 of the audio.
+  Its link: `STORYTELLER_API_URL=http://storyteller:8001` (container name, NOT a browser URL) + the per-reader
+  Storyteller login under Account -> My Integrations.
+- **New books**: in Storyteller, open the book -> **Create readaloud** (confirm the GPU notice -- CPU is
+  intended); ~4-5 min of processing per hour of audio. `cleanCacheAfterReadaloud=true` drops the
+  intermediate transcoded audio afterwards (~100 MB/book); transcriptions are kept. Fallback reader on the Mac: **Thorium** (Activate Readaloud) -- solid, but it doesn't sync.
 - Health: `curl -fsS http://localhost:8001/api/health` -> `{"status":"healthy",…}` (compose + smoke).
 
 ## Jellyfin: official image on a LinuxServer directory layout
