@@ -21,7 +21,9 @@ ARG BWS_SHA256_ARM64=18253757286e119d450133a87eb463bf8c1ce418ce24c834f4f250d60cb
 ARG BWS_SHA256_AMD64=ba8233c3a4aee5d43e3c73bbd04d99e9bc5aba13bbbfd06d89b073abe732b860
 COPY install_bws.py /tmp/install_bws.py
 RUN python /tmp/install_bws.py && rm /tmp/install_bws.py
-COPY common.py components.py torrentfile.py trackers.py vault.py bridgelog.py puller.py bridge.py bridgeweb.py seedr_ftp.py reaper.py movierulz.py tamilmv.py youtube.py fresh.py fresh_en.py main.py /app/
+# Every top-level module (an explicit list silently left bookpair.py out of the 2026-11-29 image:
+# main.py died on its import, the deploy saw media-bridge unhealthy and rolled back).
+COPY *.py /app/
 COPY backends/ /app/backends/
 
 CMD ["python", "-u", "main.py"]

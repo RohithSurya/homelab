@@ -72,6 +72,17 @@ done
 
 step "media-bridge unit tests"
 run docker build -q -t homelab-media-bridge:ci stacks/media-server/media-bridge >/dev/null
+# The tests mount the source tree, so they can't see a module the IMAGE lacks: an explicit COPY list
+# left bookpair.py out and the 2026-11-29 deploy rolled back on an unhealthy media-bridge. Check that
+# every module main.py imports is IN the built image (find_spec only -- nothing runs, no env needed).
+run docker run --rm --entrypoint python homelab-media-bridge:ci -c '
+import ast, importlib.util, sys
+tree = ast.parse(open("/app/main.py").read())
+mods = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+mods |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
+missing = sorted(m for m in mods if importlib.util.find_spec(m) is None)
+print("   main.py imports missing from the image:", missing) if missing else None
+sys.exit(1 if missing else 0)'
 run docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/stacks/media-server/media-bridge:/app" -w /app \
   --entrypoint python homelab-media-bridge:ci -m unittest discover -s tests
 
