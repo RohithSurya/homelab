@@ -47,8 +47,19 @@ log "$stack @ ${sha:0:7} -> $dir ($T_ENV$([ "$dry" = 1 ] && echo ', DRY RUN'))"
 # over the old one, and a container that bind-mounts that single FILE (exposer's Caddyfile,
 # CrowdSec's parser/AppSec files) keeps seeing the old inode forever -- a reload in post-deploy.sh
 # then re-reads stale config. Found 2026-10-20: CrowdSec ran PR #35's whitelist without its new rule.
-rsync -a --inplace --delete --filter=':- .gitignore' \
+#
+# Runtime state must survive the delete step in BOTH directions. rsync judges deletions by the
+# receiver's own .gitignore, so after a rollback had written back an older .gitignore, the next deploy
+# tried to delete a newer service's state dir (bookbridge/, 2026-11-29 -- only root ownership saved its
+# DB); a rollback itself would delete it the same way. So: protect ('P') every path the deployed copy's
+# current .gitignore lists, and --delete-after makes the incoming .gitignore count too -- the union is kept.
+protect=$(mktemp)
+if [ -f "$dir/.gitignore" ]; then
+  sed -n 's/^[[:space:]]*\([^#[:space:]][^[:space:]]*\)[[:space:]]*$/P \1/p' "$dir/.gitignore" > "$protect"
+fi
+rsync -a --inplace --delete --delete-after --filter="merge $protect" --filter=':- .gitignore' \
   --exclude=/.env --exclude=/.deployed --exclude=/.previous "$src/" "$dir/"
+rm -f "$protect"
 
 # 2. secrets
 python3 "$DEPLOY_DIR_SELF/envvault.py" render "$dir/env.tpl" "$dir/.env.new"
