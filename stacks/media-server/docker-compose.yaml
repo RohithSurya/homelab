@@ -519,6 +519,38 @@ services:
     logging: *default-logging
     restart: unless-stopped
 
+  # BookBridge -- keeps the audiobook position and the ebook position of the same book in step (listen
+  # in the car, open the ebook at that passage; read ahead, the audio resumes there). Aligns the
+  # narration to the EPUB text once per book (QuartzNet on ONNX, CPU; "a few minutes per 10 h of
+  # audio") and then moves ABS's ebook progress <-> listening progress (SYNC_ABS_EBOOK). CLAUDE.md
+  # "BookBridge". Off the VPN: it only talks to Audiobookshelf (same compose network). LAN only --
+  # never behind Caddy. Runs as root (no PUID support), so the libraries are mounted READ-ONLY; it writes
+  # only ./bookbridge (DB, alignment maps, the 77 MB model). Env vars seed its FIRST boot only; after
+  # that its settings live in its UI. The per-reader ABS API key is entered in its UI.
+  bookbridge:
+    image: ghcr.io/cporcellijr/bookbridge:v7.14.0
+    container_name: bookbridge
+    environment:
+      - TZ=America/New_York
+      - ABS_SERVER=http://audiobookshelf:13378
+      - SYNC_ABS_EBOOK=true                        # sync the ebook attached to an ABS item
+      - ABS_EBOOK_LOCATOR_FORMAT=auto              # AudioBooth writes Readium, ABS's web reader CFI: mirror the last writer
+      - ALIGN_THREADS=4                            # of 8 cores: alignment never starves the rest of the box
+    ports:
+      - "8090:5757"                                # dashboard; LAN only (router forwards only 443)
+    volumes:
+      - ./bookbridge:/data
+      - ${DATA_ROOT:-./data}/media/ebooks:/books:ro
+      - ${DATA_ROOT:-./data}/media/audiobooks:/audiobooks:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:5757/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    logging: *default-logging
+    restart: unless-stopped
+
   # ── Public exposure lives in ../exposer ──────────────────────────────────────
   # Caddy (TLS + reverse proxy), DuckDNS and fail2ban were moved into their own
   # compose project at /home/rosurya/exposer so that this stack, ../immich and

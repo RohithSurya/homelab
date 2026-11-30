@@ -30,6 +30,7 @@ import tamilmv
 import youtube
 import fresh
 import fresh_en
+import bookpair
 from common import clog, ntfy
 from components import COMPONENTS, enabled_components
 
@@ -75,6 +76,8 @@ def main():
         supervise("fresh", fresh.run_forever)  # Latest Releases; its API is served on the :8003 server
     if "fresh-en" in parts:
         supervise("fresh-en", fresh_en.run_forever)  # Latest Hollywood; API at /fresh-en on :8003
+    if "bookpair" in parts:
+        supervise("bookpair", bookpair.run_forever)  # ebook <-> audiobook as one ABS item (Read Along, BookBridge)
     while True:
         time.sleep(3600)
 
