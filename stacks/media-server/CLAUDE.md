@@ -242,6 +242,31 @@ books no torrent carries (the first Chaptarr ebook, *How to Love Better*, had no
   blackhole client has no import step. Its own AudiobookBay source (`ABB_ENABLED`) is off for the same reason.
 - Health: `curl -sf http://localhost:8084/api/health` -> `{"status":"ok"}` (compose healthcheck + smoke).
 
+## Listen and read the same book (AudioBooth Read Along + BookBridge, since 2026-11-29)
+
+User habit: listens while driving, later reads the ebook (and sometimes listens while reading). Two pieces:
+- **One ABS item per book** -- `bookpair` (media-bridge component, `[bookpair]`, every 15 min): an EPUB in
+  `data/media/ebooks/...` whose OPF title (main part, before ":") + author match ONE audiobook folder
+  (title/authors from Chaptarr's `metadata.json`, surname match allowed: `Arthur Doyle` = `Arthur Conan
+  Doyle`) is **hardlinked** into it as `<folder>.epub` (same disk, no extra space, never a copy), and the
+  ebook folder gets a **`.ignore`** so ABS's scanner hides the ebook-only duplicate (ABS skips any folder
+  with a `.ignore` file; Chaptarr is unaffected -- its file stays put). Ambiguous matches are skipped; an
+  audiobook that already carries another EPUB is never touched; a replaced ebook (Chaptarr upgrade, new
+  inode) is re-linked. Nothing is ever deleted. State: `config/bookpair.json`. A freshly ignored folder
+  disappears from ABS only at the next library scan (the watcher ignores a bare `.ignore`).
+- **AudioBooth** (iPhone, iOS 26, book downloaded): **Read Along** turns the EPUB's pages with the
+  narration; "Catch Up" offers to jump ebook <-> audio; long-press text -> "Play from Here". It needs the
+  audio and the EPUB in the SAME ABS item -- what bookpair makes.
+- **BookBridge** (`ghcr.io/cporcellijr/bookbridge`, LAN `http://10.0.0.64:8090`, off the VPN): aligns the
+  narration to the EPUB once per book (QuartzNet/ONNX on the CPU, `ALIGN_THREADS=4`), then moves the
+  **ebook position when you stop listening and the listening position when you stop reading**
+  (`SYNC_ABS_EBOOK=true`, ABS socket + 30 s debounce + 5 min polling). `ABS_EBOOK_LOCATOR_FORMAT=auto`:
+  AudioBooth stores Readium locators, ABS's web reader CFI. Runs as root (no PUID) -> libraries mounted
+  read-only; state in `./bookbridge` (DB, `secret.key`, alignment maps; the 77 MB model under `models/` is
+  not backed up). Env seeds the first boot only: settings, its admin login and each reader's **ABS API key**
+  (Account -> My Integrations -> Audiobookshelf) live in its UI. Pairs: Discover -> Scan Library -> Match All.
+  Its own KOReader sync server (`KOSYNC_ENABLED`) is off -- the path for a Kobo later.
+
 ## Jellyfin: official image on a LinuxServer directory layout
 
 Jellyfin ran `lscr.io/linuxserver/jellyfin` until 2026-08-27, when it moved to the **official**

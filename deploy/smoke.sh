@@ -25,6 +25,7 @@ case $stack in
     check "audiobookshelf health" has http://127.0.0.1:13378/healthcheck OK
     check "chaptarr ping"         has http://127.0.0.1:8789/ping OK
     check "shelfmark health"      has http://127.0.0.1:8084/api/health '"status":"ok"'
+    check "bookbridge dashboard"  get http://127.0.0.1:8090/
     check "movierulz torznab caps" has "http://127.0.0.1:8002/torznab/api?t=caps" '<caps'
     check "tamilmv torznab caps"  has "http://127.0.0.1:8005/torznab/api?t=caps" '<caps'
     check "bridge status page"    has http://127.0.0.1:8003/bridge/status.json '{'

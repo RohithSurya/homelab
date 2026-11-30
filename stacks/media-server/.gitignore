@@ -13,6 +13,7 @@ diun/
 audiobookshelf/
 chaptarr/
 shelfmark/
+bookbridge/
 
 # Compose backups
 docker-compose.yaml.bak.*

@@ -3,7 +3,7 @@ imports nothing that needs the services' env."""
 
 from common import clog
 
-COMPONENTS = ["bridge", "reaper", "movierulz", "tamilmv", "youtube", "fresh", "fresh-en"]
+COMPONENTS = ["bridge", "reaper", "movierulz", "tamilmv", "youtube", "fresh", "fresh-en", "bookpair"]
 
 
 def enabled_components(spec):
