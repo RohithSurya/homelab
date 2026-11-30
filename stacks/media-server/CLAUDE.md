@@ -902,6 +902,12 @@ New Indian movies, picked by an LLM, downloaded automatically and kept for a mon
     `FRESH_FRIDAY_EXTRA` (5), because new releases land on Fridays (Rohith, 2026-11-12). Big films get
     `FRESH_OVERFLOW` (5) on top. The cap counts every movie started that week.
   - **Watchlist** films start by themselves once an HD rip appears.
+  - **Already in Radarr with a file → never started** (`in_radarr`, checked right before each start,
+    `start_approved` and `start_now`): status `in_library`. The candidate build checks only when a movie
+    first appears. On 2026-11-21 Hermes added 31 digest picks straight to Radarr (monitored + search). The
+    user approved the same list in fresh on 11-27, and 9 films got a second copy beside Radarr's (Daayra:
+    a 1080p next to a 4K). Radarr unreachable → the pick waits for the next pass. Digest picks go through
+    `POST /fresh/approve`, never `POST movie` in Radarr.
 - **Downloads go through the bridge's third category, `fresh`**, not through Radarr.
   - **Drop and pickup**: `data/blackhole/fresh/<release>.magnet`; the bridge delivers to
     `data/downloads/fresh/<release>`, which no *arr watches.
