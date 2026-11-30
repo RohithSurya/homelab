@@ -147,13 +147,14 @@ services:
 
   # Shelfmark -- search + DIRECT download of ebooks/audiobooks from web mirrors (Anna's Archive, LibGen,
   # Z-Library, Welib), for books no torrent carries (CLAUDE.md "Shelfmark"). In gluetun's netns, so those
-  # downloads leave from the VPN exit IP. The lite image + our FlareSolverr (localhost:8191 = same netns)
-  # instead of its bundled Chromium (~2 GB RAM). Writes straight into Audiobookshelf's libraries as
+  # downloads leave from the VPN exit IP. The FULL image, with its own browser bypasser: Anna's Archive is
+  # behind DDoS-Guard, which FlareSolverr "solves" but returns the challenge page for (tested 2026-11-29:
+  # lite + FlareSolverr found nothing; full cleared it and downloaded). Writes straight into Audiobookshelf's libraries as
   # Author/Title/Title. Mirror URLs are NOT here: they rotate, so they live in its UI (Settings -> Mirrors).
   # Login: chosen in its first-run wizard (Local), not by env -- forcing builtin with no account locks out.
   # Torrent search stays off here: Chaptarr does torrents, and Shelfmark's blackhole can't import.
   shelfmark:
-    image: ghcr.io/calibrain/shelfmark-lite:v1.7.2
+    image: ghcr.io/calibrain/shelfmark:v1.7.2
     logging: *default-logging
     container_name: shelfmark
     network_mode: "service:gluetun"
@@ -170,8 +171,6 @@ services:
       - TEMPLATE_AUDIOBOOK_ORGANIZE={Author}/{Title}/{Title}
       - SUPPORTED_FORMATS=epub,pdf                 # the formats Audiobookshelf syncs reading progress for
       - DIRECT_DOWNLOAD_ENABLED=true
-      - USING_EXTERNAL_BYPASSER=true
-      - EXT_BYPASSER_URL=http://localhost:8191     # flaresolverr, same netns
       - OPENLIBRARY_ENABLED=true
       - METADATA_PROVIDER=openlibrary
     volumes:

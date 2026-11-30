@@ -190,6 +190,12 @@ audiobook and ebook copies of a work are separate **book** rows; root folders ar
 - **Naming** (Settings -> Media Management): author folder `{Author Name}`, book
   `{Book Series}/{Book SeriesPosition:00 - }{Book Title}/{Book Title}{ (PartNumber:smart)}` -> the
   `Author/Series/NN - Title/` layout Audiobookshelf reads; an empty series drops its folder level.
+- **Known quirk -- author folder from the edition credit**: A Study in Scarlet imported into
+  `audiobooks/Arthur Doyle/…` although the author (and its `path`) is `Arthur Conan Doyle` and the
+  rename preview is empty. Cosmetic: Audiobookshelf takes the author from Chaptarr's `metadata.json`
+  (`Arthur Conan Doyle`, series `Sherlock Holmes #1`). Moving the folder would recur on the next import.
+- **Shelfmark-fetched files**: a `RescanFolders` of the root (`/data/media/ebooks/`) makes Chaptarr match them
+  by their tags (the How to Love Better EPUB -> ebook #5488), so it stops searching for that book.
 - **Seeding**: public grabs need nothing. **MyAnonamouse** (when the account exists): `myanonamouse=72h`
   is already in `SEED_RULES`; tag its Prowlarr indexer `home-egress` with an ASN-locked `mam_id`;
   register the seedbox IP with MAM; mind the 20-unsatisfied cap in the first two weeks (don't monitor
@@ -213,7 +219,7 @@ same way (search "sherlock" -> 5 results; grab -> magnet).
 
 ## Shelfmark (direct-download ebooks + audiobooks, since 2026-11-29)
 
-`shelfmark` (`ghcr.io/calibrain/shelfmark-lite`, `:8084`, in gluetun's netns) searches by **metadata**
+`shelfmark` (`ghcr.io/calibrain/shelfmark`, `:8084`, in gluetun's netns) searches by **metadata**
 (Open Library) and downloads from **web mirrors** -- Anna's Archive, LibGen, Z-Library, Welib -- for
 books no torrent carries (the first Chaptarr ebook, *How to Love Better*, had no torrent anywhere,
 2026-11-29). User decision: direct downloads are fine; they go out from the VPN exit IP.
@@ -221,10 +227,15 @@ books no torrent carries (the first Chaptarr ebook, *How to Love Better*, had no
   `/data/media/audiobooks`, both `FILE_ORGANIZATION*=organize` with `{Author}/{Title}/{Title}` (the
   folder-per-book layout ABS reads). Ebooks limited to `epub,pdf` (`SUPPORTED_FORMATS`): the formats ABS
   syncs reading progress for. Not Chaptarr-tracked: a book fetched here is not "have" in Chaptarr.
-- **Cloudflare**: the lite image has no bundled Chromium; `USING_EXTERNAL_BYPASSER` points at our
-  FlareSolverr on `localhost:8191` (same netns -- the default `http://flaresolverr:8191` would not resolve).
+- **Bypass: the full image's own browser, not FlareSolverr.** Anna's Archive sits behind **DDoS-Guard**:
+  FlareSolverr reported success but returned the challenge page (`/.well-known/ddos-guard/`), so the
+  lite image found nothing. The full image's internal bypasser cleared it ("ddos_guard challenge cleared
+  itself") and found + downloaded *How to Love Better* (EPUB, 2026-11-29). Its Chrome closes after 180 s idle.
 - **Mirror URLs are not in compose** -- shadow-library domains rotate; they live in its UI (Settings ->
-  Mirrors, `config/plugins/*.json`). Empty mirror lists = Direct Download finds nothing.
+  Mirrors = `config/plugins/mirrors.json`, or `PUT /api/settings/mirrors`). Set 2026-11-29 to
+  `https://annas-archive.pk`, `https://annas-archive.gd` (both answered through the VPN; `.gl` failed TLS;
+  `.org`/`.li` are gone; third-party guides flag `.su`/`.io`/`.is` as fakes). Every LibGen domain answered 503
+  that day, so its list is empty. Empty lists = Direct Download finds nothing.
 - **Login** is set in its first-run wizard (Local/builtin), deliberately not via `AUTH_METHOD` env:
   forcing builtin before an account exists locks everyone out.
 - Torrent/usenet search (its Prowlarr source) stays **off**: Chaptarr does torrents, and Shelfmark's
