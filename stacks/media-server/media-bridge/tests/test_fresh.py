@@ -270,6 +270,26 @@ class Flow(unittest.TestCase):
         fresh.approve([big])
         self.assertEqual(fresh.start_approved(thu), ["Ramayana Big"])
 
+    def test_pick_radarr_already_has_is_not_downloaded_again(self):
+        # Daayra 2026-11-27: Hermes had added it to Radarr, which grabbed a 4K; fresh then fetched a 1080p
+        have, new, down = self.add_movie("Daayra"), self.add_movie("Fresh One"), self.add_movie("Radarr Down")
+        tmdb = {r["id"]: r["tmdb"] for r in fresh.q("SELECT id, tmdb FROM movies")}
+        fresh.apply_decisions([{"id": i, "verdict": "download", "score": 7} for i in (have, new, down)])
+        fresh.approve([have, new, down])
+
+        def radarr(method, path, params=None, **kw):
+            if params["tmdbId"] == tmdb[down]:
+                raise ConnectionError("radarr restarting")
+            return [{"id": 244, "hasFile": True}] if params["tmdbId"] == tmdb[have] else []
+
+        with mock.patch.object(fresh, "RADARR_URL", "http://radarr"), \
+             mock.patch.object(fresh, "radarr", side_effect=radarr):
+            self.assertEqual(fresh.start_approved(), ["Fresh One"])
+        st = {r["id"]: (r["status"], r["radarr_id"]) for r in fresh.q("SELECT id, status, radarr_id FROM movies")}
+        self.assertEqual(st[have], ("in_library", 244))
+        self.assertEqual(st[down][0], "approved")   # can't see Radarr -> wait, never download blind
+        self.assertFalse(fresh.q("SELECT 1 FROM versions WHERE movie_id IN (?,?)", (have, down)))
+
     def test_friday_extra_slots(self):
         import datetime as dt
         thu = dt.datetime(2026, 11, 12, 12).timestamp()   # Thursday

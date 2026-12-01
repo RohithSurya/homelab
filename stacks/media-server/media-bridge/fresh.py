@@ -817,6 +817,8 @@ def start_approved(now=None):
         if plan["status"] != "ok":
             set_status(m["id"], "waiting_lang" if plan["status"] == "waiting_lang" else "approved", plan["why"])
             continue
+        if in_radarr(m):
+            continue
         try:
             for v in plan["versions"]:
                 materialize(v["rel"])  # every .torrent fetched before anything is dropped
@@ -830,6 +832,28 @@ def start_approved(now=None):
     if started:
         log(f"started {len(started)}: {', '.join(started)}")
     return started
+
+
+def in_radarr(m):
+    """Skip a pick Radarr already has a file for: never download a film a second time. True = don't
+    start it (marked 'in_library', or Radarr unreachable -> next pass). The candidate build checks
+    the library only once, when a movie first appears; days can pass before it is approved and
+    started. Hermes added 31 digest picks to Radarr (monitored, searched) on 2026-11-21, the user
+    approved the same list in fresh on 11-27, and 9 films ended up with two copies in one folder
+    (Daayra: Radarr's 4K beside fresh's 1080p)."""
+    if not RADARR_URL or not m["tmdb"]:
+        return False
+    try:
+        have = radarr("GET", "movie", params={"tmdbId": m["tmdb"]})
+    except Exception as e:
+        log(f"  {m['title']}: Radarr library check failed ({e}); next pass")
+        return True
+    if not (have and have[0].get("hasFile")):
+        return False
+    x("UPDATE movies SET radarr_id=? WHERE id=?", (have[0]["id"], m["id"]))
+    set_status(m["id"], "in_library", "already in Radarr with a file")
+    log(f"  {m['title']}: already in Radarr with a file -> not downloading it again")
+    return True
 
 
 def disk_ok():
@@ -891,7 +915,7 @@ def start_now(ids, now=None):
                 continue
             m = r[0]
             plan = current_plan(m)
-            if not plan or plan["status"] != "ok":
+            if not plan or plan["status"] != "ok" or in_radarr(m):
                 continue
             try:
                 for v in plan["versions"]:
