@@ -154,7 +154,7 @@ services:
   # Login: chosen in its first-run wizard (Local), not by env -- forcing builtin with no account locks out.
   # Torrent search stays off here: Chaptarr does torrents, and Shelfmark's blackhole can't import.
   shelfmark:
-    image: ghcr.io/calibrain/shelfmark:v1.7.2
+    image: ghcr.io/calibrain/shelfmark:v1.8.0
     logging: *default-logging
     container_name: shelfmark
     network_mode: "service:gluetun"
