@@ -123,7 +123,7 @@ services:
     restart: unless-stopped
 
   radarr:
-    image: lscr.io/linuxserver/radarr:6.4.4.10685-ls327   # pinned
+    image: lscr.io/linuxserver/radarr:7.0.3.10918-ls329   # pinned
     logging: *default-logging
     labels:
       - 'wud.tag.include=^\d+\.\d+\.\d+\.\d+-ls\d+$$'
