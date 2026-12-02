@@ -6,7 +6,8 @@
 # the gluetun rule, then runs smoke.sh. Exit != 0 means the caller should run rollback.sh.
 # --dry-run: everything up to and including image builds, into $DEPLOY_BASE/.dryrun/<stack>,
 #            nothing is started or stopped (works for stacks not enabled yet).
-# --if-changed: do nothing when stacks/<stack> is unchanged since the last good deploy (.deployed).
+# --if-changed: do nothing when stacks/<stack> is unchanged since the last good deploy (.deployed),
+#               Markdown aside (lib.sh stack_unchanged -- the same rule plan.sh uses).
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
@@ -31,13 +32,9 @@ target "$stack"
 
 dir="$DEPLOY_BASE/$stack"
 [ "$dry" = 1 ] && dir="$DEPLOY_BASE/.dryrun/$stack"
-if [ "$if_changed" = 1 ] && [ "$dry" = 0 ] && [ -f "$dir/.deployed" ]; then
-  last=$(cat "$dir/.deployed")
-  if git -C "$REPO" cat-file -e "$last^{commit}" 2>/dev/null \
-     && git -C "$REPO" diff --quiet "$last" "$sha" -- "stacks/$stack"; then
-    log "$stack unchanged since ${last:0:7} -- nothing to deploy"
-    exit 0
-  fi
+if [ "$if_changed" = 1 ] && [ "$dry" = 0 ] && stack_unchanged "$stack" "$sha"; then
+  log "$stack unchanged since $(head -c 7 "$dir/.deployed") -- nothing to deploy"
+  exit 0
 fi
 mkdir -p "$dir"
 log "$stack @ ${sha:0:7} -> $dir ($T_ENV$([ "$dry" = 1 ] && echo ', DRY RUN'))"

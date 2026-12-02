@@ -1111,7 +1111,7 @@ added**, meant as home-screen rows. One rule today: **"Telugu"**. More = one ent
   `POST /Plugins/{id}/Configuration` (runtime config in `jellyfin/config/data/plugins/configurations/`,
   not in the repo; the pre-change XMLs are in `~/backups/jellyfin-plugin-config-20261202/`):
   - **Collection Sections** `Sections`: `{UniqueId, DisplayText, CollectionName, SectionType: Collection}`
-    -- `latest_releases`, `latest_hollywood` (`telugu` once the collection exists). Saving re-registers
+    -- `latest_releases`, `latest_hollywood`, `telugu` (added 2026-12-02). Saving re-registers
     the rows with HSS live (in memory; also at startup). A row shows the collection's **first 16** items
     in its own order, filtered by the viewer's library access. UniqueId: no spaces, dots or dashes, and
     never a built-in HSS id (it would replace that section).
@@ -1120,7 +1120,7 @@ added**, meant as home-screen rows. One rule today: **"Telugu"**. More = one ent
     `{SectionId, Enabled, AllowUserOverride: false, LowerLimit 1, UpperLimit 1, OrderIndex, ViewMode}`
     (lower OrderIndex first; equal indexes are shuffled; Lower/Upper only matter for multi-instance
     rows like Genre, where the count is random in [Lower, Upper)). Layout: 0 MyMedia, 1
-    ContinueWatching, 2 NextUp, 3 latest_releases, 4 latest_hollywood, 5 LatestMovies, 6 LatestShows
+    ContinueWatching, 2 NextUp, 3 latest_releases, 4 latest_hollywood, 5 telugu, 6 LatestMovies, 7 LatestShows
     (posters = `Portrait`). No restart needed: the next page load picks it up (hard refresh if the
     browser cached the old script). PluginPages isn't installed, so users can't change their own rows.
   - Check as a real user: `/HomeScreen/Sections` and `/HomeScreen/Section/<id>` answer 403 to the API
