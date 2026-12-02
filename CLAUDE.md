@@ -39,7 +39,9 @@ Never print secret values: list names only (`bws secret list` in TSV form dumps 
 ## Pipeline
 - `ci.yml` (Jetson runner): shellcheck, actionlint, compose config for every stack × env,
   media-bridge unit tests, `caddy validate`. Same script by hand: `deploy/ci-checks.sh`.
-- `deploy.yml` on push to `main`: ci → `plan.sh` (changed + enabled stacks) → per stack on its host:
+- `deploy.yml` on push to `main`: ci → `plan.sh` **on each host in parallel** (`plan-hp`, `plan-jetson`:
+  enabled stacks changed since their last good deploy there, `$DEPLOY_BASE/<stack>/.deployed`;
+  Markdown-only changes don't count) → a job only for those stacks → per stack on its host:
   backup → render `.env` → build → `up --wait` → gluetun rule → `smoke.sh` → record SHA. On failure
   `rollback.sh` redeploys the last good SHA (code/config/images only — databases are never restored
   automatically; the pre-deploy dump is in `$BACKUP_BASE/<stack>/`). ntfy reports the outcome.

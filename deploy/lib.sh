@@ -32,6 +32,18 @@ compose_args() {
   return 0
 }
 
+# stack_unchanged <stack> <sha> -> true when $DEPLOY_BASE/<stack> was last deployed (.deployed) at a
+# commit whose stacks/<stack> matches <sha>'s, Markdown aside (docs never need a redeploy; the next
+# real deploy copies them). Unknown or missing last SHA = changed. Used by plan.sh and deploy.sh.
+stack_unchanged() {
+  local stack=$1 sha=$2 last
+  [ -f "$DEPLOY_BASE/$stack/.deployed" ] || return 1
+  last=$(cat "$DEPLOY_BASE/$stack/.deployed")
+  git -C "$REPO" cat-file -e "$last^{commit}" 2>/dev/null || return 1
+  git -C "$REPO" diff --quiet "$last" "$sha" -- "stacks/$stack" ":(exclude)stacks/$stack/**/*.md" \
+    ":(exclude)stacks/$stack/*.md"
+}
+
 notify() {  # notify <title> <message> [priority]
   local topic
   topic=$(python3 "$DEPLOY_DIR_SELF/envvault.py" get MEDIA__NTFY_TOPIC 2>/dev/null) || return 0

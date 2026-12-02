@@ -1,5 +1,5 @@
 name: deploy
-# Merge to main -> checks -> deploy every changed, enabled stack to its machine -> smoke checks
+# Merge to main -> checks -> plan on each host -> deploy only the changed, enabled stacks -> smoke checks
 # -> automatic rollback on failure. ntfy reports either way.
 # Manual run (Actions tab -> deploy -> Run workflow): one stack or all, dry run by default.
 on:
@@ -26,14 +26,17 @@ jobs:
   test:
     uses: ./.github/workflows/ci.yml
 
-  plan:
+  # One plan job per host, in parallel: each reads its own $DEPLOY_BASE/<stack>/.deployed (only
+  # readable there) and lists just its changed stacks, so unchanged stacks get no job at all.
+  plan-hp:
     needs: test
     # Only merges/runs by the owner deploy (agents or other accounts can open PRs, never ship) --
     # plus Renovate's own auto-merges of minor/patch image bumps that passed CI (.github/renovate.json).
     if: github.actor == 'RohithSurya' || github.actor == 'renovate[bot]'
-    runs-on: [self-hosted, jetson]
+    runs-on: [self-hosted, hp]
+    timeout-minutes: 10
     outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
+      items: ${{ steps.plan.outputs.items }}
     steps:
       - name: clear the workspace as root
         # A `docker compose up` run inside the workspace leaves root-owned bind-mount folders that
@@ -41,18 +44,35 @@ jobs:
         run: docker run --rm --network none --entrypoint find -v "${GITHUB_WORKSPACE:?}:/w" homelab-runner:latest /w -mindepth 1 -delete
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          fetch-depth: 0      # the last good deploy can be any older commit
+      - id: plan
+        run: deploy/plan.sh "${{ github.event_name }}" "${{ inputs.stack || 'all' }}" "${{ inputs.dry_run || false }}" "${{ github.sha }}" | tee -a "$GITHUB_OUTPUT"
+
+  plan-jetson:
+    needs: test
+    if: github.actor == 'RohithSurya' || github.actor == 'renovate[bot]'   # same gate as plan-hp
+    runs-on: [self-hosted, jetson]
+    timeout-minutes: 10
+    outputs:
+      items: ${{ steps.plan.outputs.items }}
+    steps:
+      - name: clear the workspace as root
+        run: docker run --rm --network none --entrypoint find -v "${GITHUB_WORKSPACE:?}:/w" homelab-runner:latest /w -mindepth 1 -delete
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
           fetch-depth: 0
       - id: plan
-        run: deploy/plan.sh "${{ github.event_name }}" "${{ github.event.before }}" "${{ github.sha }}" "${{ inputs.stack || 'all' }}" "${{ inputs.dry_run || false }}" | tee -a "$GITHUB_OUTPUT"
+        run: deploy/plan.sh "${{ github.event_name }}" "${{ inputs.stack || 'all' }}" "${{ inputs.dry_run || false }}" "${{ github.sha }}" | tee -a "$GITHUB_OUTPUT"
 
   deploy:
-    needs: plan
-    if: needs.plan.outputs.matrix != '[]'
+    needs: [plan-hp, plan-jetson]
+    if: needs.plan-hp.outputs.items != '' || needs.plan-jetson.outputs.items != ''
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        # the two hosts' lists joined into one JSON array (a comma only when both have items)
+        include: ${{ fromJSON(format('[{0}{1}{2}]', needs.plan-hp.outputs.items, (needs.plan-hp.outputs.items != '' && needs.plan-jetson.outputs.items != '') && ',' || '', needs.plan-jetson.outputs.items)) }}
     name: deploy ${{ matrix.stack }} -> ${{ matrix.host }}
     runs-on: [self-hosted, "${{ matrix.host }}"]
     timeout-minutes: 60
