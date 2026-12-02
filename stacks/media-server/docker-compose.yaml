@@ -528,7 +528,7 @@ services:
   # only ./bookbridge (DB, alignment maps, the 77 MB model). Env vars seed its FIRST boot only; after
   # that its settings live in its UI. The per-reader ABS API key is entered in its UI.
   bookbridge:
-    image: ghcr.io/cporcellijr/bookbridge:v7.14.0
+    image: ghcr.io/cporcellijr/bookbridge:v7.15.0
     container_name: bookbridge
     environment:
       - TZ=America/New_York
