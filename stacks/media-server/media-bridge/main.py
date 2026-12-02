@@ -11,6 +11,7 @@ one container (all off-VPN, on the default bridge network):
   * movierulz-- 5movierulz crawler + Torznab feed for Prowlarr (crawl ~1h, HTTP server)
   * tamilmv  -- tamilmv forum crawler + Torznab feed :8005
   * fresh    -- Latest Releases: LLM-picked new Indian movies, kept a month (fresh.py; API /fresh on :8003)
+  * collections -- rule-based Jellyfin collections for the home screen, newest first (jfcollections.py)
   * youtube  -- web form (:8003) + worker: pull a YouTube full-movie into a Radarr movie
                folder via a disposable yt-dlp+ffmpeg container (no-torrent fallback)
 
@@ -31,6 +32,7 @@ import youtube
 import fresh
 import fresh_en
 import bookpair
+import jfcollections
 from common import clog, ntfy
 from components import COMPONENTS, enabled_components
 
@@ -78,6 +80,8 @@ def main():
         supervise("fresh-en", fresh_en.run_forever)  # Latest Hollywood; API at /fresh-en on :8003
     if "bookpair" in parts:
         supervise("bookpair", bookpair.run_forever)  # ebook <-> audiobook as one ABS item (Read Along, BookBridge)
+    if "collections" in parts:
+        supervise("collections", jfcollections.run_forever)  # rule-based home-screen collections (Telugu)
     while True:
         time.sleep(3600)
 

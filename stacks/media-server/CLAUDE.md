@@ -50,7 +50,7 @@ docker restart prowlarr flaresolverr sonarr radarr chaptarr shelfmark  # REQUIRE
 ```
 
 There is no build/lint tooling — `media-bridge` is a small Python package run directly
-(`CMD ["python", "-u", "main.py"]`, which starts its components as 13 supervised threads; 2 are pull workers). To
+(`CMD ["python", "-u", "main.py"]`, which starts its components as supervised threads; 2 are pull workers). To
 exercise a change, rebuild the service and watch its logs. The bridge has offline tests (stdlib
 `unittest`, fakes only — **never run a BitTorrent client on the Jetson, not even for tests**; the ISP
 blocks the user for it):
@@ -997,8 +997,10 @@ New Indian movies, picked by an LLM, downloaded automatically and kept for a mon
       when the second file looks like an upgrade (named Remux-2160p).
     - Radarr `DELETE movie?deleteFiles=true` removes the whole folder.
 - **Jellyfin**: the collection **"Latest Releases"** (`FRESH_COLLECTION`) holds every placed, unexpired
-  pick, synced every pass (`sync_collection`). It shows on the home screen through the Home Screen
-  Sections + Collection Sections plugins (iamparadox.dev manifest; both have 12.4 builds).
+  pick, synced every pass (`sync_collection`). Meant for the home screen through the Home Screen
+  Sections + Collection Sections plugins (iamparadox.dev manifest; both have 12.4 builds). Until
+  2026-12-02 HSS was switched off and Collection Sections had no rows, so it showed only in the
+  Collections library. See *Home-screen collections* below.
 - **Expiry** (`expire`, every 6h): `FRESH_KEEP_DAYS` (30) after placement, deleted **through Radarr**
   (files + folder), at most 5 per run, with an ntfy notice. It deletes only movies fresh added itself.
   It skips any movie that **any** enabled Jellyfin user (**guest included**) has favourited or is
@@ -1081,6 +1083,50 @@ cap 7/week (+3 big); own collection **"Latest Hollywood"**.
 - **Status / CLI**: `http://10.0.0.64:8003/fresh-en` (plus "out but no rip yet" calendar table),
   `/fresh-en/calendar.json`; `docker exec media-bridge python -m fresh_en status|build|watch|calendar`.
 - **Hermes**: skill `fresh-hollywood`, cron "Latest Hollywood: decide" (auto mode, no digest).
+
+### Home-screen collections (`media-bridge/jfcollections.py`, log tag `[collections]`, since 2026-12-01)
+
+Rule-based Jellyfin collections built from the **whole movie library**, kept **newest first by date
+added**, meant as home-screen rows. One rule today: **"Telugu"**. More = one entry in `RULES`.
+- **Telugu rule** (user, 2026-12-01, settled): a **Telugu original** is in, unless its file is a
+  dub-only copy (every tagged audio track is another Indian language -- Cocoons `[Tamil + Hindi]`,
+  Kiku Chiranjeevi); untagged (`und`) or mis-tagged tracks don't exclude it (Khaleja, Seethamma,
+  Most Eligible Bachelor's English-tagged YouTube rip). **Any other Indian film, Hindi included**, is
+  in only with a Telugu **audio** track (subtitles don't count). **Non-Indian films never**, even with
+  Telugu audio (Avengers: Endgame, Iron Man...). "Indian" = TMDB original language in `INDIAN`, or no
+  original language and production country India. Every version of a movie (MediaSources) counts.
+  Private folders (`JFCOL_EXCLUDE_PATHS`, default `/data/media/movies-private`, `-new` too) are left out.
+  50 movies on 2026-12-01.
+- **Order** (checked live on 12.4): a BoxSet sorts by its `DisplayOrder`, **always ascending** --
+  "date added" would show the 16 oldest in the home row. With `DisplayOrder=Default` it keeps
+  insertion order (a removed + re-added item goes to the end; an emptied collection keeps its id). So
+  the component sets Default and, when the order differs, empties the collection and re-adds every
+  member newest-first (batches of 40, appends keep order). Date added = Jellyfin's `DateCreated`.
+- **Every `JFCOL_INTERVAL`** (1800 s); listings in `JFCOL_USER`'s context (`rosurya`: sees every
+  library; Jellyfin 12's unscoped `/Items` is empty for an API key). An empty listing or a rule that
+  matches nothing never empties a collection. No ntfy.
+- **CLI**: `docker exec media-bridge python -m jfcollections preview` (members, read-only) / `sync`.
+- **The home page** (Home Screen Sections 3.0.4 + Collection Sections 2.3.11, web client only -- native
+  apps such as Android TV / Swiftfin keep Jellyfin's own home). Set up 2026-12-02 through
+  `POST /Plugins/{id}/Configuration` (runtime config in `jellyfin/config/data/plugins/configurations/`,
+  not in the repo; the pre-change XMLs are in `~/backups/jellyfin-plugin-config-20261202/`):
+  - **Collection Sections** `Sections`: `{UniqueId, DisplayText, CollectionName, SectionType: Collection}`
+    -- `latest_releases`, `latest_hollywood` (`telugu` once the collection exists). Saving re-registers
+    the rows with HSS live (in memory; also at startup). A row shows the collection's **first 16** items
+    in its own order, filtered by the viewer's library access. UniqueId: no spaces, dots or dashes, and
+    never a built-in HSS id (it would replace that section).
+  - **HSS**: `Enabled=true` turns the modular home on for every user. **Only rows listed in
+    `SectionSettings` show** -- enabled with an empty list = an empty home page. Each row:
+    `{SectionId, Enabled, AllowUserOverride: false, LowerLimit 1, UpperLimit 1, OrderIndex, ViewMode}`
+    (lower OrderIndex first; equal indexes are shuffled; Lower/Upper only matter for multi-instance
+    rows like Genre, where the count is random in [Lower, Upper)). Layout: 0 MyMedia, 1
+    ContinueWatching, 2 NextUp, 3 latest_releases, 4 latest_hollywood, 5 LatestMovies, 6 LatestShows
+    (posters = `Portrait`). No restart needed: the next page load picks it up (hard refresh if the
+    browser cached the old script). PluginPages isn't installed, so users can't change their own rows.
+  - Check as a real user: `/HomeScreen/Sections` and `/HomeScreen/Section/<id>` answer 403 to the API
+    key; sign in as `guest` (`/Users/AuthenticateByName`, empty password) and log out afterwards.
+  - **Off switch**: HSS `Enabled=false` (Dashboard -> Plugins -> Home Screen Sections) = Jellyfin's
+    stock home again.
 
 ### youtube component (`media-bridge/youtube.py`)
 

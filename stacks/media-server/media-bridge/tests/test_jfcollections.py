@@ -1,0 +1,159 @@
+import os
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import jfcollections as jc  # noqa: E402
+
+TELUGU = {"name": "Telugu", "lang": "te"}
+
+
+def movie(mid, orig, audio, date="2026-11-01T00:00:00Z", where=("India",), path=None, versions=None):
+    srcs = versions if versions is not None else [audio]
+    return {"Id": mid, "Name": mid, "OriginalLanguage": orig, "ProductionLocations": list(where),
+            "DateCreated": date, "Path": path or f"/data/media/movies-new/{mid}/{mid}.mkv",
+            "MediaSources": [{"MediaStreams": [{"Type": "Audio", "Language": a} for a in s]
+                              + [{"Type": "Subtitle", "Language": "tel"}]} for s in srcs]}
+
+
+class TeluguRule(unittest.TestCase):
+    def member(self, it):
+        return jc.language_member(it, "te")
+
+    def test_telugu_original_with_telugu_track(self):
+        self.assertTrue(self.member(movie("a", "te", ["tel"])))
+
+    def test_telugu_original_untagged_or_mistagged_is_in(self):
+        self.assertTrue(self.member(movie("khaleja", "te", ["und"])))
+        self.assertTrue(self.member(movie("meb", "te", ["eng"])))  # English-tagged YouTube rip
+        self.assertTrue(self.member(movie("bare", "te", [])))
+
+    def test_telugu_original_dub_only_file_is_out(self):
+        self.assertFalse(self.member(movie("cocoons", "te", ["tam", "hin"])))
+        self.assertFalse(self.member(movie("kiku", "te", ["hin", "mal", "tam"])))
+
+    def test_indian_dub_needs_telugu_audio(self):
+        self.assertTrue(self.member(movie("drones", "ta", ["tam", "tel"])))
+        self.assertTrue(self.member(movie("ramayana", "hi", ["tel"])))  # Hindi counts as regional
+        self.assertFalse(self.member(movie("iniyum", "ml", ["mal"])))
+        self.assertFalse(self.member(movie("scene", "ta", ["und"])))
+
+    def test_telugu_subtitles_alone_dont_count(self):
+        self.assertFalse(self.member(movie("sub", "hi", ["hin"])))  # movie() always adds a tel subtitle
+
+    def test_hollywood_with_telugu_audio_is_out(self):
+        self.assertFalse(self.member(movie("endgame", "en", ["eng", "hin", "tam", "tel"], where=("United States of America",))))
+        # no original language: falls back to the production country
+        self.assertFalse(self.member(movie("hp", None, ["hin", "tam", "tel"], where=("United Kingdom",))))
+        self.assertTrue(self.member(movie("tula", None, ["tel"], where=("India",))))
+
+    def test_any_version_counts(self):
+        self.assertTrue(self.member(movie("two", "ta", None, versions=[["tam"], ["tel"]])))
+
+    def test_private_library_is_out(self):
+        self.assertFalse(self.member(movie("p", "te", ["tel"], path="/data/media/movies-private/p/p.mkv")))
+        self.assertFalse(self.member(movie("q", "te", ["tel"], path="/data/media/movies-private-new/q/q.mkv")))
+        self.assertTrue(self.member(movie("r", "te", ["tel"], path="/data/media/movies/r/r.mkv")))
+
+
+class Ordering(unittest.TestCase):
+    def test_newest_first_then_name(self):
+        items = [movie("old", "te", ["tel"], date="2026-09-01T00:00:00Z"),
+                 movie("new", "ta", ["tel"], date="2026-11-30T00:00:00Z"),
+                 movie("b-same", "te", ["tel"], date="2026-10-01T00:00:00Z"),
+                 movie("a-same", "te", ["tel"], date="2026-10-01T00:00:00Z"),
+                 movie("hollywood", "en", ["tel"], date="2026-12-01T00:00:00Z", where=("United States",))]
+        self.assertEqual(jc.wanted(items, TELUGU), ["new", "a-same", "b-same", "old"])
+
+
+class FakeJellyfin:
+    """Collections keep insertion order (DisplayOrder=Default), like Jellyfin 12.4 does."""
+
+    def __init__(self, cols=None, order="PremiereDate"):
+        self.cols = cols or {}
+        self.order = {cid: order for cid in self.cols}
+        self.calls = []
+
+    def __call__(self, method, path, params=None, json=None, **kw):
+        self.calls.append((method, path))
+        ids = [i for i in (params or {}).get("Ids", "").split(",") if i]
+        if path == "Items" and method == "GET":
+            return {"Items": [{"Id": cid, "Name": cid} for cid in self.cols]}
+        if path == "Collections" and method == "POST":
+            self.cols[params["Name"]] = list(ids)
+            self.order[params["Name"]] = "PremiereDate"
+            return {"Id": params["Name"]}
+        if path.startswith("Collections/"):
+            cid = path.split("/")[1]
+            if method == "POST":
+                self.cols[cid] += [i for i in ids if i not in self.cols[cid]]
+            else:
+                self.cols[cid] = [i for i in self.cols[cid] if i not in ids]
+            return None
+        if path.startswith("Users/u/Items/"):
+            cid = path.rsplit("/", 1)[1]
+            return {"Id": cid, "Name": cid, "DisplayOrder": self.order[cid]}
+        if path == "Users/u/Items":
+            return {"Items": [{"Id": i} for i in self.cols[params["ParentId"]]]}
+        if path.startswith("Items/") and method == "POST":
+            self.order[path.split("/")[1]] = json["DisplayOrder"]
+            return None
+        raise AssertionError(f"unexpected call {method} {path}")
+
+
+class Sync(unittest.TestCase):
+    ITEMS = [movie("m1", "te", ["tel"], date="2026-11-01T00:00:00Z"),
+             movie("m2", "ta", ["tel"], date="2026-11-20T00:00:00Z"),
+             movie("m3", "te", ["tel"], date="2026-11-10T00:00:00Z")]
+
+    def run_sync(self, fake, items):
+        with mock.patch.object(jc, "jellyfin", side_effect=fake):
+            jc.sync_rule("u", items, TELUGU)
+
+    def test_creates_newest_first_with_default_order(self):
+        fake = FakeJellyfin()
+        self.run_sync(fake, self.ITEMS)
+        self.assertEqual(fake.cols["Telugu"], ["m2", "m3", "m1"])
+        self.assertEqual(fake.order["Telugu"], "Default")
+
+    def test_new_movie_goes_to_the_front(self):
+        fake = FakeJellyfin({"Telugu": ["m2", "m3", "m1"]}, order="Default")
+        new = movie("m4", "kn", ["kan", "tel"], date="2026-11-30T00:00:00Z")
+        self.run_sync(fake, self.ITEMS + [new])
+        self.assertEqual(fake.cols["Telugu"], ["m4", "m2", "m3", "m1"])
+
+    def test_gone_movie_is_dropped_and_order_fixed(self):
+        fake = FakeJellyfin({"Telugu": ["m1", "gone", "m2", "m3"]})
+        self.run_sync(fake, self.ITEMS)
+        self.assertEqual(fake.cols["Telugu"], ["m2", "m3", "m1"])
+        self.assertEqual(fake.order["Telugu"], "Default")
+
+    def test_unchanged_makes_no_writes(self):
+        fake = FakeJellyfin({"Telugu": ["m2", "m3", "m1"]}, order="Default")
+        self.run_sync(fake, self.ITEMS)
+        self.assertFalse([c for c in fake.calls if c[0] in ("POST", "DELETE")])
+
+    def test_never_emptied_when_nothing_matches(self):
+        fake = FakeJellyfin({"Telugu": ["m2", "m3", "m1"]}, order="Default")
+        self.run_sync(fake, [movie("x", "en", ["eng"], where=("United States",))])
+        self.assertEqual(fake.cols["Telugu"], ["m2", "m3", "m1"])
+
+    def test_empty_listing_skips_everything(self):
+        with mock.patch.object(jc, "user_id", return_value="u"), \
+                mock.patch.object(jc, "library", return_value=[]), \
+                mock.patch.object(jc, "sync_rule") as sr:
+            jc.sync_once()
+        sr.assert_not_called()
+
+    def test_big_lists_are_batched_in_order(self):
+        items = [movie(f"m{i:03d}", "te", ["tel"], date=f"2026-01-01T00:00:{i % 60:02d}Z") for i in range(100)]
+        fake = FakeJellyfin()
+        self.run_sync(fake, items)
+        self.assertEqual(fake.cols["Telugu"], jc.wanted(items, TELUGU))
+        self.assertEqual(len(fake.cols["Telugu"]), 100)
+
+
+if __name__ == "__main__":
+    unittest.main()
