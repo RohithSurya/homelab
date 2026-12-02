@@ -996,11 +996,10 @@ New Indian movies, picked by an LLM, downloaded automatically and kept for a mon
     - A Radarr rescan of a folder with a second file only adds a file record. It never deletes, even
       when the second file looks like an upgrade (named Remux-2160p).
     - Radarr `DELETE movie?deleteFiles=true` removes the whole folder.
-- **Jellyfin**: the collection **"Latest Releases"** (`FRESH_COLLECTION`) holds every placed, unexpired
-  pick, synced every pass (`sync_collection`). Meant for the home screen through the Home Screen
-  Sections + Collection Sections plugins (iamparadox.dev manifest; both have 12.4 builds). Until
-  2026-12-02 HSS was switched off and Collection Sections had no rows, so it showed only in the
-  Collections library. See *Home-screen collections* below.
+- **Jellyfin**: the collection **"Latest Regional"** (`FRESH_COLLECTION`; "Latest Releases" until
+  2026-12-02) holds every placed, unexpired pick, **newest added first**, synced every pass
+  (`sync_collection`, ordering by `jfcollections.apply_order`). A home-screen row through the Home Screen
+  Sections + Collection Sections plugins: see *Home-screen collections* below.
 - **Expiry** (`expire`, every 6h): `FRESH_KEEP_DAYS` (30) after placement, deleted **through Radarr**
   (files + folder), at most 5 per run, with an ntfy notice. It deletes only movies fresh added itself.
   It skips any movie that **any** enabled Jellyfin user (**guest included**) has favourited or is
@@ -1086,43 +1085,59 @@ cap 7/week (+3 big); own collection **"Latest Hollywood"**.
 
 ### Home-screen collections (`media-bridge/jfcollections.py`, log tag `[collections]`, since 2026-12-01)
 
-Rule-based Jellyfin collections built from the **whole movie library**, kept **newest first by date
-added**, meant as home-screen rows. One rule today: **"Telugu"**. More = one entry in `RULES`.
-- **Telugu rule** (user, 2026-12-01, settled): a **Telugu original** is in, unless its file is a
-  dub-only copy (every tagged audio track is another Indian language -- Cocoons `[Tamil + Hindi]`,
-  Kiku Chiranjeevi); untagged (`und`) or mis-tagged tracks don't exclude it (Khaleja, Seethamma,
-  Most Eligible Bachelor's English-tagged YouTube rip). **Any other Indian film, Hindi included**, is
-  in only with a Telugu **audio** track (subtitles don't count). **Non-Indian films never**, even with
-  Telugu audio (Avengers: Endgame, Iron Man...). "Indian" = TMDB original language in `INDIAN`, or no
-  original language and production country India. Every version of a movie (MediaSources) counts.
-  Private folders (`JFCOL_EXCLUDE_PATHS`, default `/data/media/movies-private`, `-new` too) are left out.
-  50 movies on 2026-12-01.
+Rule-based Jellyfin collections built from the **whole library**, kept **newest first by date added**,
+meant as home-screen rows. `RULES` (one entry each): **Telugu, Hollywood, Tamil, Hindi, Malayalam,
+Kannada, Marathi** (movies) and **Shows** (every series under `/data/media/tv`; courses are not shows).
+**`TILES`** = the collection **"Languages"**, whose members are the seven language collections in that
+order: the home page's tile row (a collection of collections; Collection Sections shows its children as
+tiles). A film may be in several collections. Rules (user, 2026-12-01/02, settled):
+- **Telugu**: a **Telugu original**, unless its file is a dub-only copy (every tagged audio track is
+  another Indian language -- Cocoons `[Tamil + Hindi]`, Kiku Chiranjeevi); untagged (`und`) or mis-tagged
+  tracks don't exclude it (Khaleja, Seethamma, Most Eligible Bachelor's English-tagged YouTube rip).
+  **Any other Indian film, Hindi included**, and **any non-English foreign film**, with a Telugu **audio**
+  track (subtitles don't count). **English-original films never**, even dubbed (Avengers: Endgame...).
+- **Hollywood**: originally **English** (even if the file has only a Telugu track), or a **non-Indian
+  foreign film with an English audio track**. Foreign films whose audio is untagged (YTS: Your Name.,
+  Nightborn) are in no tile.
+- **Tamil / Hindi / Malayalam / Kannada / Marathi**: the **original language** only -- dubs never.
+- **No original language on TMDB**: production country India = Indian (no language tile); US / UK /
+  Canada / Australia = English (Harry Potter: no language, only Hindi/Tamil/Telugu tracks -> Hollywood);
+  anything else = foreign non-English. Every version (MediaSources) of a movie counts.
+- Private folders (`JFCOL_EXCLUDE_PATHS`, default `/data/media/movies-private`, `-new` too) are never in.
+  Counts on 2026-12-02: Telugu 50, Hollywood 54, Tamil 25, Hindi 16, Malayalam 13, Kannada 9, Marathi 1, Shows 11.
 - **Order** (checked live on 12.4): a BoxSet sorts by its `DisplayOrder`, **always ascending** --
   "date added" would show the 16 oldest in the home row. With `DisplayOrder=Default` it keeps
   insertion order (a removed + re-added item goes to the end; an emptied collection keeps its id). So
-  the component sets Default and, when the order differs, empties the collection and re-adds every
-  member newest-first (batches of 40, appends keep order). Date added = Jellyfin's `DateCreated`.
+  `apply_order` sets Default, drops what left, keeps the longest prefix already in order and re-adds the
+  rest newest-first (batches of 40, appends keep order). Date added = Jellyfin's `DateCreated`.
+  **fresh / fresh-en use the same `apply_order`** for Latest Regional / Latest Hollywood (newest first,
+  user 2026-12-02; ordering by OTT release date may come later).
 - **Every `JFCOL_INTERVAL`** (1800 s); listings in `JFCOL_USER`'s context (`rosurya`: sees every
-  library; Jellyfin 12's unscoped `/Items` is empty for an API key). An empty listing or a rule that
+  library; Jellyfin 12's unscoped `/Items` is empty for an API key). An empty movie listing or a rule that
   matches nothing never empties a collection. No ntfy.
 - **CLI**: `docker exec media-bridge python -m jfcollections preview` (members, read-only) / `sync`.
 - **The home page** (Home Screen Sections 3.0.4 + Collection Sections 2.3.11, web client only -- native
   apps such as Android TV / Swiftfin keep Jellyfin's own home). Set up 2026-12-02 through
   `POST /Plugins/{id}/Configuration` (runtime config in `jellyfin/config/data/plugins/configurations/`,
-  not in the repo; the pre-change XMLs are in `~/backups/jellyfin-plugin-config-20261202/`):
+  not in the repo; the pre-change XMLs are in `~/backups/jellyfin-plugin-config-20261202/`). Layout
+  (user, 2026-12-02), HSS `OrderIndex`:
+  0 `ContinueWatchingNextUp` (one combined row), 1 `languages` (tiles), 2 `MyMedia`, 3 `latest_regional`,
+  4 `latest_hollywood`, 5 `RecentlyAddedMovies`, 6 `shows`.
   - **Collection Sections** `Sections`: `{UniqueId, DisplayText, CollectionName, SectionType: Collection}`
-    -- `latest_releases`, `latest_hollywood` (`telugu` once the collection exists). Saving re-registers
-    the rows with HSS live (in memory; also at startup). A row shows the collection's **first 16** items
-    in its own order, filtered by the viewer's library access. UniqueId: no spaces, dots or dashes, and
-    never a built-in HSS id (it would replace that section).
+    -- `languages` (Languages), `latest_regional`, `latest_hollywood`, `shows`. Saving re-registers the rows
+    with HSS live (in memory; also at startup). A row shows the collection's **first 16** items in its
+    own order, filtered by the viewer's library access. UniqueId: no spaces, dots or dashes, and never a
+    built-in HSS id (it would replace that section).
   - **HSS**: `Enabled=true` turns the modular home on for every user. **Only rows listed in
     `SectionSettings` show** -- enabled with an empty list = an empty home page. Each row:
     `{SectionId, Enabled, AllowUserOverride: false, LowerLimit 1, UpperLimit 1, OrderIndex, ViewMode}`
     (lower OrderIndex first; equal indexes are shuffled; Lower/Upper only matter for multi-instance
-    rows like Genre, where the count is random in [Lower, Upper)). Layout: 0 MyMedia, 1
-    ContinueWatching, 2 NextUp, 3 latest_releases, 4 latest_hollywood, 5 LatestMovies, 6 LatestShows
-    (posters = `Portrait`). No restart needed: the next page load picks it up (hard refresh if the
-    browser cached the old script). PluginPages isn't installed, so users can't change their own rows.
+    rows like Genre). No restart needed: the next page load picks it up (hard refresh, or clear the
+    site's data, if the browser still shows the old home). PluginPages isn't installed, so users can't
+    change their own rows.
+  - **My Media** hides the Collections library for every user (per-user `MyMediaExcludes`, set through
+    `POST Users/{id}/Configuration`): the collections are on the home page itself. Courses and Private
+    stay -- only rosurya has access to them anyway. A new user starts without the exclusion.
   - Check as a real user: `/HomeScreen/Sections` and `/HomeScreen/Section/<id>` answer 403 to the API
     key; sign in as `guest` (`/Users/AuthenticateByName`, empty password) and log out afterwards.
   - **Off switch**: HSS `Enabled=false` (Dashboard -> Plugins -> Home Screen Sections) = Jellyfin's

@@ -2,23 +2,30 @@
 """
 Rule-based Jellyfin collections for the home screen (log tag [collections]).
 
-Each rule in RULES names a collection and the movies that belong in it; every pass rebuilds the
-membership from the whole movie library and keeps the collection in **date-added order, newest
-first** (Collection Sections shows a collection's first 16 items as a home-screen row).
+Each rule in RULES names a collection and the items that belong in it; every pass rebuilds the
+membership from the whole library and keeps each collection in **date-added order, newest first**
+(Collection Sections shows a collection's first 16 items as a home-screen row). TILES is a parent
+collection whose members are other collections, in a fixed order: the home page's row of tiles.
 
 How the order is kept (checked live on Jellyfin 12.4, 2026-12-01): a BoxSet sorts its children by
 its `DisplayOrder`, always ascending -- date added would show the 16 OLDEST. With
 `DisplayOrder=Default` it keeps the order the items were added in (a removed + re-added item goes
-to the end). So the collection is set to Default, and when its order differs from the wanted one
-it is emptied and refilled in that order (an emptied collection stays, with its id).
+to the end). So the collection is set to Default and `apply_order` makes the fewest changes that
+give the wanted order: drop what left, keep the longest correct prefix, re-add the rest in order.
+fresh.py uses the same helper for Latest Regional / Latest Hollywood.
 
-Language collection rule (user, 2026-12-01), e.g. "Telugu":
-  * a Telugu original is in -- unless its file is a dub-only copy: every tagged audio track is
-    another Indian language (Cocoons, [Tamil + Hindi]). Untagged ('und') or mis-tagged tracks
-    (an English-tagged YouTube rip) don't exclude it;
-  * any other Indian film (Hindi included) is in only when a Telugu audio track is present;
-  * a non-Indian film never is, even with Telugu audio/subs (Avengers: Endgame, Iron Man...).
-Private libraries (JFCOL_EXCLUDE_PATHS) are left out: these rows are for everyone.
+Movie rules (user, 2026-12-01/02; a film may be in several collections):
+  * Telugu: a Telugu original, unless its file is a dub-only copy (every tagged audio track another
+    Indian language: Cocoons, Kiku Chiranjeevi); any other Indian film with a Telugu audio track;
+    a non-English foreign film with a Telugu audio track. English-language (Hollywood) films never,
+    even dubbed in Telugu.
+  * Hollywood: originally English (even with only a Telugu track), or a non-Indian foreign film with
+    English audio.
+  * Tamil / Hindi / Malayalam / Kannada / Marathi: originally in that language only (no dubs).
+  * No original language known: a production country of India = Indian (language unknown, so no
+    language tile), US/UK/Canada/Australia = English (Harry Potter has none and only Hindi/Tamil/
+    Telugu tracks), anything else = foreign non-English.
+Shows: every series under /data/media/tv. Private folders (JFCOL_EXCLUDE_PATHS) are never included.
 
 Safety: library listing read in a user's context (Jellyfin 12: unscoped /Items is empty for an API
 key); an empty listing or an empty result never empties a collection; any error skips the pass.
@@ -40,6 +47,7 @@ INTERVAL = int(os.environ.get("JFCOL_INTERVAL", "1800"))
 JF_USER = os.environ.get("JFCOL_USER", "rosurya")  # sees every library; listings need a user context
 EXCLUDE_PATHS = [p.strip().rstrip("/") for p in
                  os.environ.get("JFCOL_EXCLUDE_PATHS", "/data/media/movies-private").split(",") if p.strip()]
+SHOWS_ROOT = os.environ.get("JFCOL_SHOWS_ROOT", "/data/media/tv").rstrip("/")
 BATCH = 40  # ids per add/remove call (they go in the query string)
 
 JF = {"Authorization": f'MediaBrowser Token="{JELLYFIN_API_KEY}"'}
@@ -53,11 +61,10 @@ INDIAN = {
     "as": {"as", "asm", "assamese"}, "bho": {"bho", "bhojpuri"}, "sa": {"sa", "san", "sanskrit"},
     "tcy": {"tcy", "tulu"}, "kok": {"kok", "konkani"},
 }
+ENGLISH = {"en", "eng", "english"}
 UNKNOWN = {"", "und", "unknown", "mul", "zxx", "mis"}
-
-RULES = [
-    {"name": "Telugu", "lang": "te"},
-]
+ENGLISH_COUNTRIES = {"United States of America", "United States", "USA", "United Kingdom", "UK",
+                     "Canada", "Australia"}
 
 
 def log(msg):
@@ -81,11 +88,17 @@ def audio_langs(item):
     return out
 
 
-def is_indian(item):
-    orig = (item.get("OriginalLanguage") or "").lower()
+def origin(item):
+    """(original language code or None, is_indian)."""
+    orig = (item.get("OriginalLanguage") or "").lower() or None
     if orig:
-        return orig in INDIAN
-    return "India" in (item.get("ProductionLocations") or [])
+        return orig, orig in INDIAN
+    places = set(item.get("ProductionLocations") or [])
+    if "India" in places:
+        return None, True
+    if places & ENGLISH_COUNTRIES:
+        return "en", False
+    return None, False
 
 
 def excluded_path(item):
@@ -93,104 +106,160 @@ def excluded_path(item):
     return any(p == x or p.startswith(x + "/") or p.startswith(x + "-") for x in EXCLUDE_PATHS)
 
 
-def language_member(item, lang):
-    """The language-collection rule (see the module doc)."""
-    if excluded_path(item) or not is_indian(item):
-        return False
+def is_telugu(item):
+    orig, indian = origin(item)
     audio = audio_langs(item)
-    mine = INDIAN[lang]
-    if audio & mine:
-        return True
-    if (item.get("OriginalLanguage") or "").lower() != lang:
-        return False  # an Indian film from another language needs the dub track
-    known = audio - UNKNOWN
-    other_indian = set().union(*(v for k, v in INDIAN.items() if k != lang))
-    return not (known and known <= other_indian)  # dub-only file -> out
+    if orig == "te":
+        known = audio - UNKNOWN
+        other_indian = set().union(*(v for k, v in INDIAN.items() if k != "te"))
+        return bool(audio & INDIAN["te"]) or not (known and known <= other_indian)  # dub-only -> out
+    if orig == "en":
+        return False  # Hollywood stays out of Telugu, even dubbed
+    return bool(audio & INDIAN["te"])  # Indian dub, or a non-English foreign film's Telugu track
+
+
+def is_hollywood(item):
+    orig, indian = origin(item)
+    if indian:
+        return False
+    return orig == "en" or bool(audio_langs(item) & ENGLISH)
+
+
+def original_in(code):
+    def rule(item):
+        return origin(item)[0] == code
+    return rule
+
+
+def is_show(item):
+    p = item.get("Path") or ""
+    return p == SHOWS_ROOT or p.startswith(SHOWS_ROOT + "/")
+
+
+RULES = [
+    {"name": "Telugu", "type": "Movie", "match": is_telugu},
+    {"name": "Hollywood", "type": "Movie", "match": is_hollywood},
+    {"name": "Tamil", "type": "Movie", "match": original_in("ta")},
+    {"name": "Hindi", "type": "Movie", "match": original_in("hi")},
+    {"name": "Malayalam", "type": "Movie", "match": original_in("ml")},
+    {"name": "Kannada", "type": "Movie", "match": original_in("kn")},
+    {"name": "Marathi", "type": "Movie", "match": original_in("mr")},
+    {"name": "Shows", "type": "Series", "match": is_show},
+]
+# The home page's tile row: a collection of these collections, in this order.
+TILES = {"name": "Languages", "members": ["Telugu", "Hollywood", "Tamil", "Hindi", "Malayalam", "Kannada", "Marathi"]}
+
+
+def newest_first(items):
+    """Ids newest DateCreated first (ties: name)."""
+    items = sorted(items, key=lambda it: it.get("Name") or "")
+    items.sort(key=lambda it: it.get("DateCreated") or "", reverse=True)
+    return [it["Id"] for it in items]
 
 
 def wanted(items, rule):
-    """Member ids for a rule, newest DateCreated first (ties: name)."""
-    hits = [it for it in items if language_member(it, rule["lang"])]
-    hits.sort(key=lambda it: it.get("Name") or "")
-    hits.sort(key=lambda it: it.get("DateCreated") or "", reverse=True)
-    return [it["Id"] for it in hits]
+    return newest_first([it for it in items if it.get("Type", rule["type"]) == rule["type"]
+                         and not excluded_path(it) and rule["match"](it)])
 
 
 # ----------------------------------------------------------------------------- Jellyfin
-def user_id():
-    for u in jellyfin("GET", "Users"):
+def user_id(jf=None):
+    for u in (jf or jellyfin)("GET", "Users"):
         if u.get("Name") == JF_USER and not (u.get("Policy") or {}).get("IsDisabled"):
             return u["Id"]
     raise RuntimeError(f"Jellyfin user '{JF_USER}' not found or disabled")
 
 
-def library(uid):
+def library(uid, kind="Movie"):
     return jellyfin("GET", f"Users/{uid}/Items", params={
-        "Recursive": "true", "IncludeItemTypes": "Movie",
+        "Recursive": "true", "IncludeItemTypes": kind,
         "Fields": "Path,ProductionLocations,DateCreated,MediaSources,OriginalTitle"}).get("Items", [])
 
 
-def find_collection(name):
-    items = jellyfin("GET", "Items", params={"Recursive": "true", "IncludeItemTypes": "BoxSet"}).get("Items", [])
-    return next((it["Id"] for it in items if it.get("Name") == name), None)
+def collections(uid, jf=None):
+    """{name: id} of every collection."""
+    items = (jf or jellyfin)("GET", f"Users/{uid}/Items",
+                             params={"Recursive": "true", "IncludeItemTypes": "BoxSet"}).get("Items", [])
+    return {it["Name"]: it["Id"] for it in items}
 
 
-def members(uid, cid):
+def members(uid, cid, jf=None):
     """Current members in the collection's own order (needs DisplayOrder=Default)."""
-    return [it["Id"] for it in jellyfin("GET", f"Users/{uid}/Items", params={"ParentId": cid}).get("Items", [])]
+    return [it["Id"] for it in (jf or jellyfin)("GET", f"Users/{uid}/Items", params={"ParentId": cid}).get("Items", [])]
 
 
-def ensure_default_order(uid, cid):
-    item = jellyfin("GET", f"Users/{uid}/Items/{cid}")
+def ensure_default_order(uid, cid, jf=None):
+    jf = jf or jellyfin
+    item = jf("GET", f"Users/{uid}/Items/{cid}")
     was = item.get("DisplayOrder")
     if was != "Default":
         item["DisplayOrder"] = "Default"
-        jellyfin("POST", f"Items/{cid}", json=item)
+        jf("POST", f"Items/{cid}", json=item)
         log(f"collection {item.get('Name')!r}: display order {was!r} -> 'Default'")
 
 
-def _batched(method, cid, ids):
+def _batched(jf, method, cid, ids):
     for i in range(0, len(ids), BATCH):
-        jellyfin(method, f"Collections/{cid}/Items", params={"Ids": ",".join(ids[i:i + BATCH])})
+        jf(method, f"Collections/{cid}/Items", params={"Ids": ",".join(ids[i:i + BATCH])})
 
 
-def sync_rule(uid, items, rule):
-    name = rule["name"]
-    want = wanted(items, rule)
+def apply_order(uid, cid, want, jf=None):
+    """Make collection `cid` hold exactly `want`, in that order, with the fewest calls: drop what
+    left, keep the longest prefix already in place, then re-add the rest in order (an add always
+    appends). Returns (added, dropped, moved) counts. Callers guard against an empty `want`."""
+    jf = jf or jellyfin
+    ensure_default_order(uid, cid, jf)
+    have = members(uid, cid, jf)
+    wanted_set = set(want)
+    drop = [i for i in have if i not in wanted_set]
+    if drop:
+        _batched(jf, "DELETE", cid, drop)
+    kept = [i for i in have if i in wanted_set]
+    k = 0
+    while k < len(kept) and k < len(want) and kept[k] == want[k]:
+        k += 1
+    moved = kept[k:]  # in place but out of order: taken out and re-added
+    if moved:
+        _batched(jf, "DELETE", cid, moved)
+    if want[k:]:
+        _batched(jf, "POST", cid, want[k:])
+    return len(set(want) - set(have)), len(drop), len(moved)
+
+
+def sync_collection(uid, name, want, cols, jf=None):
+    """Create or update collection `name` to hold `want` in order. Never empties one."""
+    jf = jf or jellyfin
     if not want:
-        log(f"'{name}': no movie matches -- left as it is (never emptied by a sync)")
-        return
-    cid = find_collection(name)
+        log(f"'{name}': nothing matches -- left as it is (never emptied by a sync)")
+        return cols.get(name)
+    cid = cols.get(name)
     if not cid:
-        cid = jellyfin("POST", "Collections", params={"Name": name, "Ids": ",".join(want[:BATCH])})["Id"]
-        _batched("POST", cid, want[BATCH:])
-        ensure_default_order(uid, cid)
-        log(f"created collection '{name}' with {len(want)} movies")
-        return
-    ensure_default_order(uid, cid)
-    have = members(uid, cid)
-    if have == want:
-        return
-    added = len(set(want) - set(have))
-    dropped = len(set(have) - set(want))
-    # Refill in order: appends keep order, so empty and add everything newest-first.
-    _batched("DELETE", cid, have)
-    _batched("POST", cid, want)
-    log(f"'{name}': {len(want)} movies (+{added} -{dropped}{', reordered' if not (added or dropped) else ''})")
+        cid = jf("POST", "Collections", params={"Name": name, "Ids": ",".join(want[:BATCH])})["Id"]
+        cols[name] = cid
+        log(f"created collection '{name}'")
+    added, dropped, moved = apply_order(uid, cid, want, jf)
+    if added or dropped or moved:
+        log(f"'{name}': {len(want)} items (+{added} -{dropped}, {moved} re-ordered)")
+    return cid
 
 
 def sync_once():
     uid = user_id()
-    items = library(uid)
-    if not items:
-        log("library listing is empty -- skipping (never empty a collection on an empty listing)")
+    lib = {"Movie": library(uid, "Movie"), "Series": library(uid, "Series")}
+    if not lib["Movie"]:
+        log("movie listing is empty -- skipping (never empty a collection on an empty listing)")
         return
+    cols = collections(uid)
     for rule in RULES:
-        sync_rule(uid, items, rule)
+        items = lib[rule["type"]]
+        if items:
+            sync_collection(uid, rule["name"], wanted(items, rule), cols)
+    tiles = [cols[n] for n in TILES["members"] if n in cols]
+    sync_collection(uid, TILES["name"], tiles, cols)
 
 
 def run_forever():
-    log(f"started: {', '.join(r['name'] for r in RULES)}; every {INTERVAL}s")
+    log(f"started: {', '.join(r['name'] for r in RULES)} + tiles '{TILES['name']}'; every {INTERVAL}s")
     while True:
         try:
             sync_once()
@@ -201,15 +270,16 @@ def run_forever():
 
 def preview():
     uid = user_id()
-    items = library(uid)
-    byid = {it["Id"]: it for it in items}
+    lib = {"Movie": library(uid, "Movie"), "Series": library(uid, "Series")}
     for rule in RULES:
-        ids = wanted(items, rule)
-        print(f"== {rule['name']}: {len(ids)} movies")
+        byid = {it["Id"]: it for it in lib[rule["type"]]}
+        ids = wanted(lib[rule["type"]], rule)
+        print(f"== {rule['name']}: {len(ids)}")
         for i in ids:
             it = byid[i]
             print(f"  {(it.get('DateCreated') or '')[:10]}  {it.get('Name')} ({it.get('ProductionYear')})"
                   f"  [{it.get('OriginalLanguage')}] audio={','.join(sorted(audio_langs(it))) or '-'}")
+    print(f"== tiles '{TILES['name']}': {', '.join(TILES['members'])}")
 
 
 if __name__ == "__main__":
