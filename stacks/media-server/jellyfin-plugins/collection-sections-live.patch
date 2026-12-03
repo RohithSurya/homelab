@@ -1,0 +1,21 @@
+Collection Sections (IAmParadox27/jellyfin-plugin-collection-sections) 2.3.11.0, commit fc431c3:
+a home row is built from the BoxSet object the plugin took at Jellyfin's startup (LibraryCache) or
+from the Collections folder's in-memory child, and neither sees later adds, removals, re-orders or
+DisplayOrder changes. Re-read the collection by id from the library before listing its children.
+Installed on the HP 2026-12-02 (see ../CLAUDE.md "Home-screen collections").
+
+--- a/src/Jellyfin.Plugin.CollectionSections/ResultsHandler.cs
++++ b/src/Jellyfin.Plugin.CollectionSections/ResultsHandler.cs
+@@ -66,6 +66,12 @@
+             
+             BoxSet? collection = collections?.FirstOrDefault(x => x.Name == payload.AdditionalData) ?? m_collectionManager.GetCollections(user)
+                 .FirstOrDefault(x => x.Name == payload.AdditionalData);
++            // homelab patch: the cached / collections-folder BoxSet object is the one from Jellyfin's
++            // startup and never sees later adds, removals or re-orders. Re-read it from the library.
++            if (collection != null && m_libraryManager.GetItemById(collection.Id) is BoxSet live)
++            {
++                collection = live;
++            }
+             m_logger.LogInformation($"{payload.AdditionalData} - Collection: {timer.ElapsedMilliseconds}ms");
+         
+             List<BaseItem> items =  collection?.GetChildren(user, true, null).ToList() ?? new List<BaseItem>();
