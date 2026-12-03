@@ -1116,6 +1116,26 @@ tiles). A film may be in several collections. Rules (user, 2026-12-01/02, settle
   library; Jellyfin 12's unscoped `/Items` is empty for an API key). An empty movie listing or a rule that
   matches nothing never empties a collection. No ntfy.
 - **CLI**: `docker exec media-bridge python -m jfcollections preview` (members, read-only) / `sync`.
+- **Posters + locked metadata**: Jellyfin looks a new collection up on TMDb **by its name** and takes
+  whatever matches -- "Telugu" got the poster and overview of *Money* (1993), "Shows" a children's dinosaur
+  documentary collection (2026-12-02). So every home collection is **locked** (`LockData`, overview and
+  provider ids cleared) and carries a title poster from `jellyfin-posters/make_posters.py` (native script +
+  English name, over a darkened poster of a film in that language -- `BACKGROUNDS` in the script; run by
+  hand, uploaded as Primary). A **new** collection (new rule, renamed collection) needs the same: clear +
+  lock it, add it to `TILES` in the script, upload its poster.
+- **Rows refresh with a Jellyfin restart, at night.** Collection Sections keeps each collection's object
+  from Jellyfin's **startup** and builds the row from it (first 16 of `GetChildren`), so a change after
+  startup -- a new film, a removal, a re-order, even `DisplayOrder` -- **never reaches the row** while
+  `GET Users/{id}/Items?ParentId=<collection>` already shows it. Checked live 2026-12-02 (a removed film
+  stayed in the row; refreshing the collection, or the Collections library with Validation/Default/Full,
+  changed nothing; a restart fixed it). It also froze Latest Regional, created with Jellyfin's default
+  `PremiereDate` order a moment before Default was set, in oldest-release order (Enemy of the Smuggler,
+  added last, wasn't among the 16). So `apply_order` leaves a marker (`config/jfcollections.dirty`)
+  whenever it changes a collection (jfcollections, fresh, fresh-en), and a pass between
+  `JFCOL_RESTART_HOURS` (`2-8`, New York = afternoon in India) with **nobody playing** restarts the
+  `jellyfin` container through the Docker socket (`[collections] restarted jellyfin ...`; "restart waits
+  (X watching)" otherwise). Rows are at most a day behind. `JFCOL_RESTART=false` turns it off. To see a
+  change now: `docker restart jellyfin`.
 - **The home page** (Home Screen Sections 3.0.4 + Collection Sections 2.3.11, web client only -- native
   apps such as Android TV / Swiftfin keep Jellyfin's own home). Set up 2026-12-02 through
   `POST /Plugins/{id}/Configuration` (runtime config in `jellyfin/config/data/plugins/configurations/`,
@@ -1132,9 +1152,11 @@ tiles). A film may be in several collections. Rules (user, 2026-12-01/02, settle
     `SectionSettings` show** -- enabled with an empty list = an empty home page. Each row:
     `{SectionId, Enabled, AllowUserOverride: false, LowerLimit 1, UpperLimit 1, OrderIndex, ViewMode}`
     (lower OrderIndex first; equal indexes are shuffled; Lower/Upper only matter for multi-instance
-    rows like Genre). No restart needed: the next page load picks it up (hard refresh, or clear the
-    site's data, if the browser still shows the old home). PluginPages isn't installed, so users can't
-    change their own rows.
+    rows like Genre). **A changed layout needs a Jellyfin restart**: HSS keeps each user's list of rows
+    in memory, and neither `POST /Plugins/{id}/Configuration` nor `POST /HomeScreen/BustCache` replaced it
+    on 3.0.4 (2026-12-02: the guest kept the old rows for 30+ min after both; a restart fixed it). The
+    browser then needs a reload (or its site data cleared).
+    PluginPages isn't installed, so users can't change their own rows.
   - **My Media** hides the Collections library for every user (per-user `MyMediaExcludes`, set through
     `POST Users/{id}/Configuration`): the collections are on the home page itself. Courses and Private
     stay -- only rosurya has access to them anyway. A new user starts without the exclusion.

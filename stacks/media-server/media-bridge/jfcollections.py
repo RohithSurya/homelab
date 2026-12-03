@@ -27,6 +27,13 @@ Movie rules (user, 2026-12-01/02; a film may be in several collections):
     Telugu tracks), anything else = foreign non-English.
 Shows: every series under /data/media/tv. Private folders (JFCOL_EXCLUDE_PATHS) are never included.
 
+Home rows refresh only on a Jellyfin restart: Collection Sections keeps each collection's object from
+Jellyfin's startup and builds its row from it, so adds, removals and re-orders after startup never
+reach the row (checked live 2026-12-02; refreshing the item or the Collections library doesn't help).
+So any change made through `apply_order` (these collections and fresh's) leaves a marker
+(JFCOL_DIRTY), and a pass inside JFCOL_RESTART_HOURS (New York time) with nothing playing restarts the
+Jellyfin container through the Docker socket. Rows are at most a day behind.
+
 Safety: library listing read in a user's context (Jellyfin 12: unscoped /Items is empty for an API
 key); an empty listing or an empty result never empties a collection; any error skips the pass.
 
@@ -34,6 +41,7 @@ CLI: python -m jfcollections preview   (who would be in each collection; read-on
      python -m jfcollections sync      (one pass now)
 """
 import os
+import pathlib
 import sys
 import time
 
@@ -49,6 +57,10 @@ EXCLUDE_PATHS = [p.strip().rstrip("/") for p in
                  os.environ.get("JFCOL_EXCLUDE_PATHS", "/data/media/movies-private").split(",") if p.strip()]
 SHOWS_ROOT = os.environ.get("JFCOL_SHOWS_ROOT", "/data/media/tv").rstrip("/")
 BATCH = 40  # ids per add/remove call (they go in the query string)
+DIRTY = pathlib.Path(os.environ.get("JFCOL_DIRTY", "/config/jfcollections.dirty"))
+RESTART = os.environ.get("JFCOL_RESTART", "true").lower() in ("1", "true", "yes")
+RESTART_HOURS = os.environ.get("JFCOL_RESTART_HOURS", "2-8")  # local [start, end) hours
+JF_CONTAINER = os.environ.get("JFCOL_JELLYFIN_CONTAINER", "jellyfin")
 
 JF = {"Authorization": f'MediaBrowser Token="{JELLYFIN_API_KEY}"'}
 
@@ -223,7 +235,55 @@ def apply_order(uid, cid, want, jf=None):
         _batched(jf, "DELETE", cid, moved)
     if want[k:]:
         _batched(jf, "POST", cid, want[k:])
+    if drop or want[k:]:
+        mark_dirty()
     return len(set(want) - set(have)), len(drop), len(moved)
+
+
+# ----------------------------------------------------------------------------- row refresh (restart)
+def mark_dirty():
+    """A home collection changed: its row needs a Jellyfin restart to show it."""
+    try:
+        if not DIRTY.exists():
+            DIRTY.write_text(f"{time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+    except OSError as e:
+        log(f"can't write {DIRTY}: {e}")
+
+
+def in_window(now=None):
+    start, end = (int(x) for x in RESTART_HOURS.split("-"))
+    h = time.localtime(now).tm_hour
+    return start <= h < end if start <= end else (h >= start or h < end)
+
+
+def watching(jf=None):
+    """Names of users playing something right now."""
+    return [s.get("UserName") or "?" for s in (jf or jellyfin)("GET", "Sessions", params={"activeWithinSeconds": 1800})
+            if s.get("NowPlayingItem")]
+
+
+def _docker_restart(name):
+    import docker  # the SDK youtube.py uses; only needed here
+    docker.from_env().containers.get(name).restart(timeout=60)
+
+
+def restart_if_due(now=None, jf=None, restart=None):
+    """Restart Jellyfin when a home row is out of date, inside the night window, nobody watching."""
+    if not RESTART or not DIRTY.exists() or not in_window(now):
+        return False
+    who = watching(jf)
+    if who:
+        log(f"home rows out of date; Jellyfin restart waits ({', '.join(sorted(set(who)))} watching)")
+        return False
+    since = DIRTY.read_text().strip()
+    DIRTY.unlink()
+    try:
+        (restart or _docker_restart)(JF_CONTAINER)
+    except Exception:
+        mark_dirty()
+        raise
+    log(f"restarted {JF_CONTAINER}: home rows now show the collections as they are (changed since {since})")
+    return True
 
 
 def sync_collection(uid, name, want, cols, jf=None):
@@ -259,12 +319,17 @@ def sync_once():
 
 
 def run_forever():
-    log(f"started: {', '.join(r['name'] for r in RULES)} + tiles '{TILES['name']}'; every {INTERVAL}s")
+    log(f"started: {', '.join(r['name'] for r in RULES)} + tiles '{TILES['name']}'; every {INTERVAL}s; "
+        f"row refresh: {'restart ' + JF_CONTAINER + ' between ' + RESTART_HOURS + 'h' if RESTART else 'off'}")
     while True:
         try:
             sync_once()
         except Exception as e:
             log(f"pass failed: {e!r}")
+        try:
+            restart_if_due()
+        except Exception as e:
+            log(f"Jellyfin restart failed: {e!r}")
         time.sleep(INTERVAL)
 
 

@@ -1,5 +1,8 @@
 import os
+import pathlib
 import sys
+import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -219,6 +222,74 @@ class Sync(unittest.TestCase):
         self.run_sync(fake, items)
         self.assertEqual(fake.cols["Telugu"], jc.wanted(items, TELUGU))
         self.assertEqual(len(fake.cols["Telugu"]), 100)
+
+
+class RowRefresh(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.patch = mock.patch.object(jc, "DIRTY", pathlib.Path(self.tmp.name) / "dirty")
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+        self.tmp.cleanup()
+
+    @staticmethod
+    def at(hour):
+        return time.mktime((2026, 12, 3, hour, 30, 0, 0, 0, -1))
+
+    def test_a_change_marks_dirty_and_no_change_does_not(self):
+        fake = FakeJellyfin({"Telugu": ["m2", "m3", "m1"]}, order="Default")
+        jc.apply_order("u", "Telugu", ["m2", "m3", "m1"], fake)
+        self.assertFalse(jc.DIRTY.exists())
+        jc.apply_order("u", "Telugu", ["m4", "m2", "m3", "m1"], fake)
+        self.assertTrue(jc.DIRTY.exists())
+
+    def test_window(self):
+        with mock.patch.object(jc, "RESTART_HOURS", "2-8"):
+            self.assertTrue(jc.in_window(self.at(2)))
+            self.assertTrue(jc.in_window(self.at(7)))
+            self.assertFalse(jc.in_window(self.at(8)))
+            self.assertFalse(jc.in_window(self.at(19)))
+        with mock.patch.object(jc, "RESTART_HOURS", "23-5"):
+            self.assertTrue(jc.in_window(self.at(23)))
+            self.assertTrue(jc.in_window(self.at(1)))
+            self.assertFalse(jc.in_window(self.at(12)))
+
+    def run_due(self, hour, sessions):
+        restart = mock.Mock()
+        jf = mock.Mock(return_value=sessions)
+        with mock.patch.object(jc, "RESTART_HOURS", "2-8"), mock.patch.object(jc, "RESTART", True):
+            done = jc.restart_if_due(now=self.at(hour), jf=jf, restart=restart)
+        return done, restart
+
+    def test_restarts_at_night_when_dirty_and_idle(self):
+        jc.mark_dirty()
+        done, restart = self.run_due(3, [{"UserName": "rosurya"}])
+        self.assertTrue(done)
+        restart.assert_called_once_with(jc.JF_CONTAINER)
+        self.assertFalse(jc.DIRTY.exists())
+
+    def test_waits_while_someone_watches(self):
+        jc.mark_dirty()
+        done, restart = self.run_due(3, [{"UserName": "Akhil", "NowPlayingItem": {"Name": "x"}}])
+        self.assertFalse(done)
+        restart.assert_not_called()
+        self.assertTrue(jc.DIRTY.exists())
+
+    def test_never_by_day_or_when_clean(self):
+        jc.mark_dirty()
+        self.assertFalse(self.run_due(19, [])[0])
+        jc.DIRTY.unlink()
+        self.assertFalse(self.run_due(3, [])[0])
+
+    def test_failed_restart_keeps_the_marker(self):
+        jc.mark_dirty()
+        restart = mock.Mock(side_effect=RuntimeError("docker down"))
+        with mock.patch.object(jc, "RESTART_HOURS", "2-8"), mock.patch.object(jc, "RESTART", True), \
+                self.assertRaises(RuntimeError):
+            jc.restart_if_due(now=self.at(3), jf=mock.Mock(return_value=[]), restart=restart)
+        self.assertTrue(jc.DIRTY.exists())
 
 
 if __name__ == "__main__":
