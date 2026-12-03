@@ -27,12 +27,12 @@ Movie rules (user, 2026-12-01/02; a film may be in several collections):
     Telugu tracks), anything else = foreign non-English.
 Shows: every series under /data/media/tv. Private folders (JFCOL_EXCLUDE_PATHS) are never included.
 
-Home rows refresh only on a Jellyfin restart: Collection Sections keeps each collection's object from
-Jellyfin's startup and builds its row from it, so adds, removals and re-orders after startup never
-reach the row (checked live 2026-12-02; refreshing the item or the Collections library doesn't help).
-So any change made through `apply_order` (these collections and fresh's) leaves a marker
-(JFCOL_DIRTY), and a pass inside JFCOL_RESTART_HOURS (New York time) with nothing playing restarts the
-Jellyfin container through the Docker socket. Rows are at most a day behind.
+Stock Collection Sections builds a home row from the collection object it took at Jellyfin's startup,
+so later adds, removals and re-orders never reach the row; we run it patched
+(jellyfin-plugins/collection-sections-live.patch) so rows are live. Fallback for the stock plugin:
+any change made through `apply_order` (these collections and fresh's) leaves a marker (JFCOL_DIRTY),
+and with JFCOL_RESTART=true a pass inside JFCOL_RESTART_HOURS (New York time) with nothing playing
+restarts the Jellyfin container through the Docker socket.
 
 Safety: library listing read in a user's context (Jellyfin 12: unscoped /Items is empty for an API
 key); an empty listing or an empty result never empties a collection; any error skips the pass.

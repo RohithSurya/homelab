@@ -1123,19 +1123,26 @@ tiles). A film may be in several collections. Rules (user, 2026-12-01/02, settle
   English name, over a darkened poster of a film in that language -- `BACKGROUNDS` in the script; run by
   hand, uploaded as Primary). A **new** collection (new rule, renamed collection) needs the same: clear +
   lock it, add it to `TILES` in the script, upload its poster.
-- **Rows refresh with a Jellyfin restart, at night.** Collection Sections keeps each collection's object
-  from Jellyfin's **startup** and builds the row from it (first 16 of `GetChildren`), so a change after
-  startup -- a new film, a removal, a re-order, even `DisplayOrder` -- **never reaches the row** while
-  `GET Users/{id}/Items?ParentId=<collection>` already shows it. Checked live 2026-12-02 (a removed film
-  stayed in the row; refreshing the collection, or the Collections library with Validation/Default/Full,
-  changed nothing; a restart fixed it). It also froze Latest Regional, created with Jellyfin's default
-  `PremiereDate` order a moment before Default was set, in oldest-release order (Enemy of the Smuggler,
-  added last, wasn't among the 16). So `apply_order` leaves a marker (`config/jfcollections.dirty`)
-  whenever it changes a collection (jfcollections, fresh, fresh-en), and a pass between
-  `JFCOL_RESTART_HOURS` (`2-8`, New York = afternoon in India) with **nobody playing** restarts the
-  `jellyfin` container through the Docker socket (`[collections] restarted jellyfin ...`; "restart waits
-  (X watching)" otherwise). Rows are at most a day behind. `JFCOL_RESTART=false` turns it off. To see a
-  change now: `docker restart jellyfin`.
+- **Rows are live through a patched Collection Sections** (since 2026-12-02). Stock 2.3.11 builds each row
+  from the collection object it took at Jellyfin's **startup** (first 16 of `GetChildren`), so a change after
+  startup -- a new film, a removal, a re-order, even `DisplayOrder` -- **never reached the row** while
+  `GET Users/{id}/Items?ParentId=<collection>` already showed it (a removed film stayed in the row;
+  refreshing the collection or the Collections library changed nothing; only a restart did). It froze Latest
+  Regional in oldest-release order (created with Jellyfin's default `PremiereDate` a moment before Default
+  was set), so Enemy of the Smuggler, added last, was missing. **`jellyfin-plugins/collection-sections-live.patch`**
+  re-reads the collection by id (`ILibraryManager.GetItemById`) before listing it; verified live: a removal
+  shows in the row at once. Installed by hand into `jellyfin/config/data/plugins/Collection Sections_2.3.11.0/`
+  with **auto-update off** in its `meta.json`; the stock DLL + meta.json are in
+  `~/backups/jellyfin-collection-sections-2.3.11.0-original/`.
+  - **A plugin update replaces the fix**: rebuild instead -- clone the repo at the new version, `git apply`
+    the patch (or re-make it: it is 6 lines), then
+    `docker run --rm -v "$PWD:/src" -w /src mcr.microsoft.com/dotnet/sdk:10.0 dotnet build src/Jellyfin.Plugin.CollectionSections -c Release -o /src/out`,
+    copy `out/Jellyfin.Plugin.CollectionSections.dll` over the installed one, restart Jellyfin. Check: take a
+    film out of a collection and the row changes without a restart.
+  - **Fallback, off**: `apply_order` still leaves a marker (`config/jfcollections.dirty`) on every change, and
+    with `JFCOL_RESTART=true` the collections component restarts the `jellyfin` container between
+    `JFCOL_RESTART_HOURS` (`2-8` New York) when nobody is playing. Compose sets `JFCOL_RESTART=false`; turn
+    it back on if the stock plugin returns.
 - **The home page** (Home Screen Sections 3.0.4 + Collection Sections 2.3.11, web client only -- native
   apps such as Android TV / Swiftfin keep Jellyfin's own home). Set up 2026-12-02 through
   `POST /Plugins/{id}/Configuration` (runtime config in `jellyfin/config/data/plugins/configurations/`,
