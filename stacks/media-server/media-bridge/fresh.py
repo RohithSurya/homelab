@@ -46,6 +46,7 @@ import unicodedata
 import requests
 
 from common import clog, norm, ntfy
+import jfcollections
 
 # One engine, two instances (2026-11-16). This module is the Indian "Latest Releases" as imported
 # (`import fresh`). fresh_en.py loads a SECOND copy of this file as its own module (own globals: DB
@@ -1320,19 +1321,25 @@ def jf_user():
     return next(u for u in jellyfin("GET", "Users") if not (u.get("Policy") or {}).get("IsDisabled"))
 
 
-def jf_movie_ids(paths):
-    """Jellyfin item ids for movie folders -> {folder: item id}. Read in a user's context: unscoped,
+def jf_movies(paths):
+    """Jellyfin items for movie folders -> {folder: item}. Read in a user's context: unscoped,
     it came back empty, and with the collection's members read as a user every member looked
     unwanted -- the 2026-11-16 deploy emptied 'Latest Releases' (-27) that way."""
     items = jellyfin("GET", f"Users/{jf_user()['Id']}/Items",
-                     params={"Recursive": "true", "IncludeItemTypes": "Movie", "Fields": "Path"}).get("Items", [])
+                     params={"Recursive": "true", "IncludeItemTypes": "Movie",
+                             "Fields": "Path,DateCreated"}).get("Items", [])
     out = {}
     for it in items:
         p = it.get("Path") or ""
         for f in paths:
             if p.startswith(f.rstrip("/") + "/"):
-                out[f] = it["Id"]
+                out[f] = it
     return out
+
+
+def jf_movie_ids(paths):
+    """{folder: Jellyfin item id} -- see jf_movies."""
+    return {f: it["Id"] for f, it in jf_movies(paths).items()}
 
 
 def collection_id(create_with=None):
@@ -1357,26 +1364,23 @@ def sync_collection():
         except requests.HTTPError as e:
             if e.response is not None and e.response.status_code == 404:
                 set_status(r["id"], "removed", "deleted from Radarr", expired_at=time.time())
-    want = jf_movie_ids(list(folders))
+    found = jf_movies(list(folders))
+    want = {f: it["Id"] for f, it in found.items()}
     if folders and not want:
         log("collection sync skipped: none of the placed movies is visible in Jellyfin (listing failed?)")
         return  # never empty the collection on an empty listing
-    cid = collection_id(create_with=list(want.values()) if want else None)
+    # Newest added first (user, 2026-12-02): the home row shows the collection's first 16.
+    ordered = jfcollections.newest_first(list(found.values()))
+    cid = collection_id(create_with=ordered[:jfcollections.BATCH] if ordered else None)
     if not cid:
         return
     # A collection's members are listed only in a user's context: the unscoped /Items?ParentId=
     # always returns 0, so nothing was ever removed (2026-11-12). Any enabled user sees them all.
-    have = {it["Id"] for it in jellyfin("GET", f"Users/{jf_user()['Id']}/Items", params={"ParentId": cid}).get("Items", [])}
-    add = set(want.values()) - have
-    drop = have - set(want.values())
-    if add:
-        jellyfin("POST", f"Collections/{cid}/Items", params={"Ids": ",".join(add)})
-    if drop:
-        jellyfin("DELETE", f"Collections/{cid}/Items", params={"Ids": ",".join(drop)})
+    added, dropped, moved = jfcollections.apply_order(jf_user()["Id"], cid, ordered, jf=jellyfin)
     for f, jid in want.items():
         x("UPDATE movies SET jf_id=? WHERE id=?", (jid, folders[f]))
-    if add or drop:
-        log(f"collection '{COLLECTION}': +{len(add)} -{len(drop)}")
+    if added or dropped or moved:
+        log(f"collection '{COLLECTION}': +{added} -{dropped}, {moved} re-ordered")
 
 
 # ----------------------------------------------------------------------------- expiry

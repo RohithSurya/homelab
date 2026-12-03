@@ -336,6 +336,7 @@ services:
       - FRESH_KEEP_DAYS=30
       - FRESH_EXPIRE_DRY_RUN=false                 # LIVE: expiry deletes (guards: favourites, part-watched, keep)
       - FRESH_EXPIRE_MAX=5                         # deletions per 6-hour check
+      - FRESH_COLLECTION=Latest Regional           # Jellyfin collection name (was "Latest Releases" until 2026-12-02)
       # Latest Hollywood (fresh_en.py, user rules 2026-11-16): English films once out on digital/disc,
       #   from Prowlarr's public feeds + TMDB/srrDB/whentostream calendars; 4K first (1080p now, swapped
       #   for 4K later), Telugu as a second file when it exists; REMUX/full disc only for big films.

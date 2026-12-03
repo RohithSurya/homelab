@@ -396,6 +396,8 @@ class Flow(unittest.TestCase):
                 return {"Items": [{"Id": "col", "Name": fresh.COLLECTION}]}
             if path == "Users":
                 return [{"Id": "u1", "Name": "rosurya"}]
+            if path == "Users/u1/Items/col":
+                return {"Id": "col", "Name": fresh.COLLECTION, "DisplayOrder": "Default"}
             if path == "Users/u1/Items":
                 return {"Items": [{"Id": "jkeep"}, {"Id": "jgone"}]}  # jgone expired
             return None
@@ -404,6 +406,37 @@ class Flow(unittest.TestCase):
             fresh.sync_collection()
         self.assertIn(("DELETE", "Collections/col/Items", "jgone"), calls)
         self.assertFalse(any(m == "POST" and p == "Collections/col/Items" for m, p, _ in calls))  # already there
+
+    def test_collection_sync_orders_newest_added_first(self):
+        for i, name in enumerate(["Older One", "Newer One"]):
+            mid = self.add_movie(name)
+            fresh.x("UPDATE movies SET placed_at=?, radarr_id=? WHERE id=?", (time.time(), 20 + i, mid))
+        cols = {"col": ["jold"]}
+        dated = {"jold": "2026-11-01T00:00:00Z", "jnew": "2026-11-20T00:00:00Z"}
+
+        def fake_jf(method, path, **kw):
+            params = kw.get("params") or {}
+            ids = [i for i in params.get("Ids", "").split(",") if i]
+            if path == "Users":
+                return [{"Id": "u1", "Name": "rosurya"}]
+            if path == "Users/u1/Items" and params.get("IncludeItemTypes") == "Movie":
+                return {"Items": [{"Id": j, "DateCreated": d, "Name": j,
+                                   "Path": f"/data/media/movies-new/{'Older' if j == 'jold' else 'Newer'} One (2026)/x.mkv"}
+                                  for j, d in dated.items()]}
+            if path == "Items":
+                return {"Items": [{"Id": "col", "Name": fresh.COLLECTION}]}
+            if path == "Users/u1/Items/col":
+                return {"Id": "col", "DisplayOrder": "Default"}
+            if path == "Users/u1/Items":
+                return {"Items": [{"Id": i} for i in cols["col"]]}
+            if path == "Collections/col/Items":
+                cols["col"] = cols["col"] + ids if method == "POST" else [i for i in cols["col"] if i not in ids]
+            return None
+        paths = {20: "/data/media/movies-new/Older One (2026)", 21: "/data/media/movies-new/Newer One (2026)"}
+        with mock.patch.object(fresh, "jellyfin", side_effect=fake_jf), \
+             mock.patch.object(fresh, "radarr", side_effect=lambda m, p, **k: {"path": paths[int(p.split("/")[1])]}):
+            fresh.sync_collection()
+        self.assertEqual(cols["col"], ["jnew", "jold"])
 
     def test_collection_sync_never_empties_on_an_empty_listing(self):
         mid = self.add_movie("Kept Two")
