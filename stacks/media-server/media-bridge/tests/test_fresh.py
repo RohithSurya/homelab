@@ -11,6 +11,7 @@ TMP = tempfile.mkdtemp(prefix="fresh-test-")
 os.environ["FRESH_DB"] = os.path.join(TMP, "fresh.db")
 os.environ["FRESH_DATA"] = os.path.join(TMP, "data")
 os.environ["FRESH_MODE"] = "approval"
+os.environ["JFCOL_DIRTY"] = os.path.join(TMP, "jfcollections.dirty")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import fresh  # noqa: E402

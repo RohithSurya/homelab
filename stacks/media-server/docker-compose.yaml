@@ -395,7 +395,7 @@ services:
     volumes:
       - ${DATA_ROOT:-./data}:/data
       - ./media-bridge/config:/config             # sqlite DB of scraped releases
-      - /var/run/docker.sock:/var/run/docker.sock # spawn+remove disposable yt-dlp containers
+      - /var/run/docker.sock:/var/run/docker.sock # spawn+remove disposable yt-dlp containers; nightly jellyfin restart (jfcollections)
     group_add:
       - "${DOCKER_GID:-994}"                      # host 'docker' group gid -> uid 1000 can use the socket
     extra_hosts:
