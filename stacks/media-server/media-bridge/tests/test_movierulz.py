@@ -193,6 +193,13 @@ class Search(Base):
         self.assertTrue(m.title_matches("Kill Bill Vol 2", "Kill.Bill.Vol.2.2004.1080p"))
         self.assertTrue(m.title_matches("Athadu 2005", "ATHADU (2005) Telugu - DVD9 - 480p"))
 
+    def test_and_matches_ampersand(self):
+        dp = "Deadpool & Wolverine (2024) BluRay - 1080p - x264 - [Tam + Tel + Hin + Eng] - 2.8GB - ESub"
+        self.assertTrue(m.title_matches("Deadpool and Wolverine 2024", dp))
+        self.assertTrue(m.title_matches("Deadpool and Wolverine 2024", "Deadpool.and.Wolverine.2024.1080p"))
+        self.assertFalse(m.title_matches("Deadpool and Wolverine 2024", "Deadpool (2016) 1080p"))
+        self.assertTrue(m.title_matches("And", "And (2020) Tamil 720p"))     # never an empty query
+
     def test_query_title_ranks_first_and_pages_are_honoured(self):
         self.add(1, "ATHADU (2005) Telugu - DVD9 - UNTOUCHED - 480p", added=1)
         for i in range(2, 152):   # newer releases matching only the alias 'The Target 2005'
