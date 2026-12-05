@@ -506,10 +506,14 @@ def title_matches(q, title):
     the *arr still re-parse and filter results, so we can afford to be generous.
     A word of <= SHORT_TOKEN chars must be a whole title word: as a substring it matches nearly
     everything -- Athadu's Radarr alias 'He' hit every title containing 'the'/'heart', filled
-    the 100-item page with unrelated releases and pushed Athadu itself out (2026-10-16)."""
+    the 100-item page with unrelated releases and pushed Athadu itself out (2026-10-16).
+    An 'and' in the query is optional: Radarr spells '&' as 'and' ('Deadpool and Wolverine 2024'),
+    while the posts keep the '&' ('Deadpool & Wolverine (2024)'), which collapses to nothing -- so
+    the 'and' token hid every '&' release (2026-12-05). It is dropped only while other words remain."""
     ct, words = _title_key(title)
     toks = [_collapse(w) for w in q.split()]
     toks = [w for w in toks if w]
+    toks = [w for w in toks if w != "and"] or toks
     return all((w in words) if len(w) <= SHORT_TOKEN else (w in ct) for w in toks)
 
 
