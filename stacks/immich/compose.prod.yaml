@@ -9,3 +9,10 @@ services:
       - /dev/dri:/dev/dri
     device_cgroup_rules:
       - "c 189:* rmw"
+    # Memory cap. On 2026-12-04 a smart-search / face-detection backlog grew this container to
+    # 6.3 GB with no limit. With the rest of the HP that used all 15 GB of RAM and 4 GB of swap,
+    # load went past 170, and SSH, Immich and Jellyfin stalled until a hard reboot.
+    # With the cap, the kernel kills only this container and Docker restarts it.
+    # memswap_limit = mem_limit gives it no swap, so it can't thrash the disk either.
+    mem_limit: 4g
+    memswap_limit: 4g
