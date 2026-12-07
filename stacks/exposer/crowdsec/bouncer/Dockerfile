@@ -1,7 +1,7 @@
 # CrowdSec publishes the firewall bouncer as a release binary only — there is no
 # official image — so this wraps the pinned, checksum-verified arm64 binary.
 # To upgrade: bump VERSION and SHA256 together, then `docker compose build crowdsec-bouncer`.
-FROM alpine:3.24
+FROM alpine:3.25
 
 ARG VERSION=v0.0.36
 ARG SHA256=ce184d3b1ae5888189d237bb0ff1d2414be2ef12729750a7321a4abd2d253de6
