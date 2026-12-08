@@ -193,7 +193,7 @@ services:
   # Audiobookshelf's libraries, data/media/{audiobooks,ebooks}. See CLAUDE.md "Chaptarr".
   # No `user:` -- its entrypoint (not s6) drops to PUID/PGID itself and fixes /config ownership.
   chaptarr:
-    image: chaptarr/chaptarr:0.9.1000
+    image: chaptarr/chaptarr:0.9.1001
     logging: *default-logging
     container_name: chaptarr
     network_mode: "service:gluetun"
