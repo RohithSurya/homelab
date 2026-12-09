@@ -125,7 +125,7 @@ services:
   # loopback only so the host-net bouncer can reach it — on 8089, not the default
   # 8080, which zigbee2mqtt already owns. AppSec likewise, on loopback :7422.
   crowdsec:
-    image: crowdsecurity/crowdsec:v1.8.2         # pinned
+    image: crowdsecurity/crowdsec:v1.8.3         # pinned
     container_name: crowdsec
     # The image's entrypoint, wrapped: hub-refresh upgrades the hub items (the WAF's
     # virtual-patching rules above all) daily, not just at container start.
