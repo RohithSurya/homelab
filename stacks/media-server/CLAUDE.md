@@ -344,9 +344,14 @@ Tamil releases on a Google TV, away from home.
   (Settings -> Users -> Jellyfin "Forgot Password URL") points to `https://requests.rosurya.duckdns.org/forgot-password`,
   a static page Caddy serves (exposer `requests.caddy`): Quick Connect, or ask Rohith. Hermes resets a
   Jellyfin password when Rohith asks (`media password`, `~/hermes` mediaops).
-- **Hermes** (planned, not built): Seerr becomes a mediaops app so Hermes can approve requests from
-  Rohith's iMessage, pick the release with family_media's ranking (Seerr's automatic search then off),
-  text the requester when it is available, and act on Seerr Issues.
+- **Hermes** (since 2026-12-10, `~/hermes` on the Jetson): Seerr is a mediaops app (`SEERR_API_KEY` in the
+  Jetson's `~/media-server/.env`, copied from `seerr/config/settings.json` -- regenerating the key in Seerr's UI
+  means copying it again). The cron job **"Seerr requests"** (`scripts/seerr/watch.py`, every 10 min, no LLM)
+  texts Rohith when a request needs approval (he replies "approve N"), grabs the release for an approved
+  movie with family_media's ranking (Telugu, our feeds, no theatre prints, never seeders), and says when it
+  is not out yet / ready / failed. So **Seerr's Radarr server has "Disable Automatic Search" on**
+  (`preventSearch`): the script's grab is the one grab. Sonarr's search stays Seerr's. Not built: texting
+  the requester, Seerr Issues.
 
 ## Jellyfin: official image on a LinuxServer directory layout
 
