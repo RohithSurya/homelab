@@ -29,8 +29,15 @@ gluetun rule, smoke checks, auto-rollback). On the HP the stack lives in **`/srv
 - **Old movies stay on the Jetson**: `data/media/movies` and `movies-private` are the Jetson's folders
   over **NFSv3** (automount, `soft` — an unreachable Jetson is an error, never an empty folder; `/data`
   is bound `rslave` so the mount shows inside containers). **New movies** go to `movies-new` /
-  `movies-private-new` on the HP (Radarr root folders 3/4; Hermes' mediaops adds to `movies-new`;
-  Jellyfin's Movies/Private libraries hold both folders). The reaper still deletes old ones over NFS.
+  `movies-private-new` on the HP (Radarr root folders 3/4; Jellyfin's Movies/Private libraries hold
+  both folders). The reaper still deletes old ones over NFS.
+- **New movies go to `movies-2` since 2026-12-09**: the 10 TB USB disk, mounted on the host *inside*
+  the data tree (`/mnt/media/data/media/movies-2`, `infra/hosts/hp/hp-movies-disk.sh`), so the rslave
+  `/data` binds show it with no restart. Radarr root folder 5, a third folder of Jellyfin's Movies
+  library, `FRESH_ROOT`/`FRESH_EN_ROOT`, and Hermes' `MEDIAOPS_ROOT_RADARR` (Jetson `~/hermes`). Downloads
+  still land on the 2 TB disk (`data/downloads`) and are **copied** across on import/placement (another
+  filesystem: no hardlink or rename), so the pull workers' `PULL_MIN_FREE_GB` guards that disk; the
+  movies already in `movies-new` stay there until they expire or are reaped.
 - **Jellyfin uses Intel Quick Sync** (`/dev/dri`, QSV decode H.264/HEVC/HEVC-10/VP9/AV1, encode
   H.264/HEVC low-power, VPP/VA-API tone-mapping; 4K HDR → 1080p ≈ 250 fps). `KnownProxies` =
   127.0.0.1 + **10.0.0.179** (the Jetson's Caddy).
@@ -975,7 +982,7 @@ New Indian movies, picked by an LLM, downloaded automatically and kept for a mon
     a **Prowlarr search** is the fallback: public indexers first, private last.
   - **Supersede** stays Radarr-only, so a Telugu and a Tamil download of one film don't cancel each other.
 - **Placement** (`place`):
-  1. **Radarr movie**: added if missing, **unmonitored, no search**, root `movies-new`. "Missing" is
+  1. **Radarr movie**: added if missing, **unmonitored, no search**, root `FRESH_ROOT` (`movies-2`; `movies-new` until 2026-12-09). "Missing" is
      checked against the library (`GET movie?tmdbId=`), not `lookup/tmdb`: Radarr 6's lookup carries no
      library id, so a pick without a stored `radarr_id` was POSTed again → 400 "already been added", and
      14 delivered picks sat unplaced in `downloads/fresh/` from 2026-11-26 to 11-29.
@@ -1076,7 +1083,8 @@ cap 7/week (+3 big); own collection **"Latest Hollywood"**.
 - **Full discs** (`prepare_disc`): a delivered BDMV folder (or `.iso`, opened with 7zip) becomes one
   lossless `.mkv` of the main title (the `.mpls` with the most bytes, `mkvmerge`), disc files deleted;
   on failure the release is retried with the next one.
-- **Disk guard**: `FRESH_EN_MIN_FREE_GB` (300) -- no new start or upgrade below that free in `ROOT`.
+- **Disk guard**: `FRESH_EN_MIN_FREE_GB` (300) -- no new start or upgrade below that free in `ROOT`
+  (`FRESH_EN_ROOT` = the 10 TB disk since 2026-12-09; it sat at 82 GB free on the 2 TB disk that day).
 - **Start now, over the cap**: `POST /fresh-en/start {ids}` (`media fresh-en start <id>…`; same for `/fresh`)
   starts picks immediately; they still count toward the week. Waits for a running pass.
 - **Status / CLI**: `http://10.0.0.64:8003/fresh-en` (plus "out but no rip yet" calendar table),
