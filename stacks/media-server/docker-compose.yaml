@@ -440,7 +440,7 @@ services:
     restart: unless-stopped
 
   bazarr:
-    image: lscr.io/linuxserver/bazarr:v1.6.2-ls375   # pinned
+    image: lscr.io/linuxserver/bazarr:v1.6.2-ls376   # pinned
     logging: *default-logging
     labels:
       - 'wud.tag.include=^v\d+\.\d+\.\d+-ls\d+$$'
