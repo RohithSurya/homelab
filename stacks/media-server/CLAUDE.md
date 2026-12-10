@@ -334,9 +334,16 @@ Tamil releases on a Google TV, away from home.
   Radarr/Sonarr API keys are the ones in `.env`.
 - **Who may request**: "Enable New Jellyfin Sign-In" lets any Jellyfin user in with the Default
   Permissions; quotas per user (movies / series per N days); `Manage Users` holders bypass quotas.
-- **Reaper interplay**: the reaper deletes by **rosurya's** watches only (`JELLYFIN_USERS`). A requested
-  movie nobody else watches is never reaped; one rosurya watches first can be reaped before the requester
-  sees it. Not handled yet (plan: keep requested movies until the requester has watched them).
+- **Reaper: a request follows its requester** (user, 2026-12-10). Seerr's "Tag Requests" (on for Radarr
+  and Sonarr) tags each movie `<seerr id>-<name>` in Radarr; the reaper maps that to the Jellyfin user
+  (`tag_key` = Seerr's `sanitizeDisplayName`, lower-cased). A movie requested by someone outside the
+  quorum is deleted `GRACE_DAYS` (15) after THEY watched it (a watch of an older copy doesn't count), or
+  `REQUEST_KEEP_DAYS` (60) after its file arrived if they never do -- not while they're part-way
+  through it. rosurya's watches don't count for it. A request by rosurya keeps the normal rule.
+- **Forgot password**: Seerr's Jellyfin users have no Seerr password. The "Forgot password?" link
+  (Settings -> Users -> Jellyfin "Forgot Password URL") points to `https://requests.rosurya.duckdns.org/forgot-password`,
+  a static page Caddy serves (exposer `requests.caddy`): Quick Connect, or ask Rohith. Hermes resets a
+  Jellyfin password when Rohith asks (`media password`, `~/hermes` mediaops).
 - **Hermes** (planned, not built): Seerr becomes a mediaops app so Hermes can approve requests from
   Rohith's iMessage, pick the release with family_media's ranking (Seerr's automatic search then off),
   text the requester when it is available, and act on Seerr Issues.
@@ -672,6 +679,8 @@ the dry-run list); any Jellyfin/user API failure or zero users **aborts the whol
 last watch is skipped. Jellyfin keeps Played/LastPlayedDate by provider id, so a movie deleted and grabbed
 again inherits the old watch — Spider-Man: Brand New Day (watched 2026-10-11) was re-downloaded on 11-03 and
 11-07 and deleted by the next run both times. It becomes eligible again after it is re-watched.
+
+**Seerr requests by other people follow the requester, not the quorum** (`REQUEST_KEEP_DAYS`; see *Seerr*).
 
 **The quorum is pinned via `JELLYFIN_USERS=rosurya`** — do not drop it back to the default (all enabled
 users). Jellyfin also has a passwordless, login-screen-visible `guest` account; since the quorum is the

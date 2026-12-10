@@ -323,6 +323,9 @@ services:
       - MAX_DELETES_PER_RUN=5                      # blast-radius cap
       - DRY_RUN=false                              # LIVE: reaper actually deletes watched movies
       - JELLYFIN_USERS=rosurya                     # quorum excludes the passwordless guest user
+      - REQUEST_KEEP_DAYS=60                       # a Seerr request by someone else follows THEM: deleted GRACE_DAYS
+      #                                              after they watched it, or this long after it arrived if
+      #                                              they never do (not while part-way through); user 2026-12-10
       # --- Latest Releases (fresh.py): new Indian movies picked daily by Hermes' LLM (Claude Sonnet +
       #     web search, Muse fallback), downloaded via the bridge's own `fresh` blackhole (Radarr never
       #     grabs or re-searches), placed unmonitored in FRESH_ROOT, shown in Jellyfin's "Latest Releases"

@@ -10,5 +10,33 @@ requests.rosurya.duckdns.org {
 	import waf
 	import security_headers
 	import access_log seerr
-	reverse_proxy 10.0.0.64:5055   # Seerr runs on the HP (homelab pipeline)
+
+	# Seerr's "Forgot password?" link (Settings -> Users -> Jellyfin "Forgot Password URL") points here.
+	# Seerr's Jellyfin users have no password of their own, and Jellyfin's own reset only works from
+	# the home network, so this says what does work. No phone number: the page is public.
+	handle /forgot-password {
+		header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'"
+		header Content-Type "text/html; charset=utf-8"
+		respond <<HTML
+			<!doctype html>
+			<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+			<title>Forgot your password?</title>
+			<style>body{font:17px/1.5 system-ui,sans-serif;max-width:34em;margin:2em auto;padding:0 1em;background:#111827;color:#e5e7eb}
+			h1{font-size:1.4em}a{color:#a5b4fc}li{margin:.6em 0}</style></head><body>
+			<h1>Forgot your password?</h1>
+			<p>You sign in here with your <b>Jellyfin</b> account: the same user name and password as the Jellyfin app.</p>
+			<ol>
+			<li><b>Still signed in to Jellyfin on your phone or a browser?</b> On the sign-in page choose <b>Quick Connect</b>.
+			It shows a short code. In Jellyfin, open your profile, then <b>Quick Connect</b>, and enter that code.</li>
+			<li><b>Otherwise, message Rohith.</b> He can set a new password for you in a minute. You will be signed out
+			of Jellyfin on every device and sign in again with the new one.</li>
+			</ol>
+			<p>You can change your password later in Jellyfin: your profile, then <b>Password</b>.</p>
+			<p><a href="/login">Back to sign in</a></p>
+			</body></html>
+			HTML 200
+	}
+	handle {
+		reverse_proxy 10.0.0.64:5055   # Seerr runs on the HP (homelab pipeline)
+	}
 }
