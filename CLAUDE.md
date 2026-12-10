@@ -13,9 +13,10 @@ Every self-hosted stack, its deploy tooling and the pipeline that ships it. Each
 HP disks: internal NVMe = code + app state (`/srv/homelab/<stack>`); USB 5 TB HDD (serial
 WD-WX52D812X87F) = `/mnt/media` (2 TB, media-server `data/`), `/mnt/photos` (1.5 TB, Immich +
 Nextcloud files), `/mnt/backups` (rest). USB 10 TB WD Elements (serial 4DGYBB8Z, ext4 `movies2`, added
-2026-12-09) = `/mnt/media/data/media/movies-2`, the folder new movies go to
-(`infra/hosts/hp/hp-movies-disk.sh`). Docker refuses to start unless `/mnt/media`, `/mnt/photos` and
-`movies-2` are mounted. The Jetson's old movies are NFS (v3 — the Tegra kernel has no NFSv4 server) at
+2026-12-09) = `/mnt/media2`, whose `data/` is media-server's `DATA_ROOT` (downloads, TV, new movies in
+`media/movies-2`); the 2 TB disk's old movies are bind-mounted in at `media/movies-new` until they expire
+(`infra/hosts/hp/hp-media-disk.sh`). Docker refuses to start unless `/mnt/media`, `/mnt/photos`,
+`/mnt/media2` and that bind are mounted. The Jetson's old movies are NFS (v3 — the Tegra kernel has no NFSv4 server) at
 `data/media/movies{,-private}`.
 
 ## Layout

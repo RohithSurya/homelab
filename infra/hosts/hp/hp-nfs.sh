@@ -10,7 +10,7 @@ set -euo pipefail
 
 JETSON=10.0.0.179
 SRC=/home/rosurya/media-server/data/media
-DST=/mnt/media/data/media
+DST=/mnt/media2/data/media      # the 10 TB disk = DATA_ROOT since 2026-12-09 (hp-media-disk.sh)
 OPTS="nfsvers=3,soft,timeo=100,retrans=3,noatime,_netdev,nofail,x-systemd.automount,x-systemd.mount-timeout=20s,x-systemd.idle-timeout=0"
 
 for d in movies movies-private; do

@@ -25,19 +25,27 @@ Deployed by the **homelab pipeline** (repo root `CLAUDE.md`): merge to `main` �
 HP runner → `deploy/deploy.sh media-server` (render `.env` from Bitwarden, backup, build, `up --wait`,
 gluetun rule, smoke checks, auto-rollback). On the HP the stack lives in **`/srv/homelab/media-server`**
 (code + app state on NVMe); compose runs with `compose.prod.yaml` + `env/prod.env`.
-- `data/` = **`/mnt/media/data`** (USB HDD, 2 TB partition) — `DATA_ROOT`/`DATA_HOST_PATH`.
+- `data/` = **`/mnt/media2/data`** (USB 10 TB disk) since 2026-12-09, **`/mnt/media/data`** (USB HDD, 2 TB
+  partition) before — `DATA_ROOT`/`DATA_HOST_PATH`. See the 10 TB bullet below.
 - **Old movies stay on the Jetson**: `data/media/movies` and `movies-private` are the Jetson's folders
   over **NFSv3** (automount, `soft` — an unreachable Jetson is an error, never an empty folder; `/data`
   is bound `rslave` so the mount shows inside containers). **New movies** go to `movies-new` /
   `movies-private-new` on the HP (Radarr root folders 3/4; Jellyfin's Movies/Private libraries hold
   both folders). The reaper still deletes old ones over NFS.
-- **New movies go to `movies-2` since 2026-12-09**: the 10 TB USB disk, mounted on the host *inside*
-  the data tree (`/mnt/media/data/media/movies-2`, `infra/hosts/hp/hp-movies-disk.sh`), so the rslave
-  `/data` binds show it with no restart. Radarr root folder 5, a third folder of Jellyfin's Movies
-  library, `FRESH_ROOT`/`FRESH_EN_ROOT`, and Hermes' `MEDIAOPS_ROOT_RADARR` (Jetson `~/hermes`). Downloads
-  still land on the 2 TB disk (`data/downloads`) and are **copied** across on import/placement (another
-  filesystem: no hardlink or rename), so the pull workers' `PULL_MIN_FREE_GB` guards that disk; the
-  movies already in `movies-new` stay there until they expire or are reaped.
+- **Since 2026-12-09 `data/` is the 10 TB USB disk** (`/mnt/media2/data`, `DATA_ROOT`/`DATA_HOST_PATH` in
+  `env/prod.env`; `infra/hosts/hp/hp-media-disk.sh`). User: new movies and shows on the 10 TB disk, and
+  **no copy delay** -- so downloads, blackhole, TV, audiobooks/ebooks/courses and new movies share ONE
+  filesystem and every import is a rename again. New movies go to **`media/movies-2`** (Radarr root folder
+  5, a folder of Jellyfin's Movies library, `FRESH_ROOT`/`FRESH_EN_ROOT`, Hermes' `MEDIAOPS_ROOT_RADARR`).
+  - **`media/movies-new` is a bind mount of the 2 TB disk** (`/mnt/media/data/media/movies-new`): the old
+    movies stay there until they expire or are reaped -- not moved in bulk (user). Anything still there
+    later moves with `tools/move_movies.py` (resumable, one movie at a time, through Radarr + Jellyfin;
+    `--dry-run` first), then the bind goes and the 2 TB partition is free for other apps. Imports INTO
+    an old movie's folder (a 4K upgrade) cross the mount -> a copy; so does a delete into a recycle bin on
+    the other side, which is why Radarr's recycle bin lives in `media/movies-new/.recycle-radarr` for now.
+  - The Jetson's NFS movies are mounted at `/mnt/media2/data/media/movies{,-private}` (`hp-nfs.sh`).
+  - The 2 TB disk still holds the pre-switch copies of tv/downloads/audiobooks/... under
+    `/mnt/media/data`: delete them once the switch has been checked.
 - **Jellyfin uses Intel Quick Sync** (`/dev/dri`, QSV decode H.264/HEVC/HEVC-10/VP9/AV1, encode
   H.264/HEVC low-power, VPP/VA-API tone-mapping; 4K HDR → 1080p ≈ 250 fps). `KnownProxies` =
   127.0.0.1 + **10.0.0.179** (the Jetson's Caddy).
