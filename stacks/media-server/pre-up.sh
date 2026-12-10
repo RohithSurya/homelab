@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 data_root=$(sed -n 's/^DATA_ROOT=//p' env/prod.env 2>/dev/null | tail -1)
 data_root=${data_root:-./data}
 
-for d in audiobookshelf/config audiobookshelf/metadata \
+for d in audiobookshelf/config audiobookshelf/metadata seerr/config \
          "$data_root/media/audiobooks" "$data_root/media/ebooks" \
          "$data_root/blackhole/chaptarr" "$data_root/downloads/chaptarr"; do
   [ -d "$d" ] || install -d -o 1000 -g 1000 -m 775 "$d"

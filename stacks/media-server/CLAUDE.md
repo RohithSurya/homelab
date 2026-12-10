@@ -315,6 +315,32 @@ process, ~1.4 GB peak RAM, 104 MB readaloud) and made permanent the same day ("I
   intermediate transcoded audio afterwards (~100 MB/book); transcriptions are kept. Fallback reader on the Mac: **Thorium** (Activate Readaloud) -- solid, but it doesn't sync.
 - Health: `curl -fsS http://localhost:8001/api/health` -> `{"status":"healthy",…}` (compose + smoke).
 
+## Seerr (movie/show requests, since 2026-12-10)
+
+`seerr` (`ghcr.io/seerr-team/seerr`, `:5055`, host network, off the VPN) is the request app: people sign
+in with their **Jellyfin account**, browse/search, click Request; Seerr adds the title to Radarr/Sonarr
+and tells them when it is available. Seerr = Overseerr + Jellyseerr merged (Feb 2026); one media server
+(Jellyfin) per instance. User: Aravind adds movies he wants (2026-12-10) -- he watches mostly new Telugu/
+Tamil releases on a Google TV, away from home.
+- **Public at `https://requests.rosurya.duckdns.org`** (exposer `caddy/sites.d/requests.caddy`, geo filter
+  + WAF, fail2ban jail `seerr`: `POST /api/v1/auth/jellyfin` -> 401 / `auth/local` -> 403). LAN
+  `http://10.0.0.64:5055`. Settings -> Network -> **Enable Proxy Support** must stay on (client IPs).
+- **State**: `./seerr/config` (`db/db.sqlite3` = users, requests, quotas; `settings.json` = everything
+  set in the UI, incl. its API key; backed up minus `logs`). Runs as node (uid 1000), `init: true`,
+  `cap_drop: ALL`. Health: `GET /api/v1/status` -> `{"version":…}` (compose + smoke).
+- **Wiring** (set in its UI / API, not in compose): Jellyfin `http://127.0.0.1:8096` (Movies + TV +
+  Private? -- only the libraries people may see), Radarr `127.0.0.1:7878` (root **`/data/media/movies-2`**),
+  Sonarr `127.0.0.1:8989` (root `/data/media/tv`) -- the *arr ports are gluetun's, published on the host.
+  Radarr/Sonarr API keys are the ones in `.env`.
+- **Who may request**: "Enable New Jellyfin Sign-In" lets any Jellyfin user in with the Default
+  Permissions; quotas per user (movies / series per N days); `Manage Users` holders bypass quotas.
+- **Reaper interplay**: the reaper deletes by **rosurya's** watches only (`JELLYFIN_USERS`). A requested
+  movie nobody else watches is never reaped; one rosurya watches first can be reaped before the requester
+  sees it. Not handled yet (plan: keep requested movies until the requester has watched them).
+- **Hermes** (planned, not built): Seerr becomes a mediaops app so Hermes can approve requests from
+  Rohith's iMessage, pick the release with family_media's ranking (Seerr's automatic search then off),
+  text the requester when it is available, and act on Seerr Issues.
+
 ## Jellyfin: official image on a LinuxServer directory layout
 
 Jellyfin ran `lscr.io/linuxserver/jellyfin` until 2026-08-27, when it moved to the **official**

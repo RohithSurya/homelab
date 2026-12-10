@@ -1,0 +1,14 @@
+# Seerr -- movie/show requests for family and friends, media-server stack on the HP (:5055).
+# Public because the people requesting (Aravind first, 2026-12-10) are not at home; they sign in with
+# their Jellyfin account. Seerr's "Enable Proxy Support" (Settings -> Network) is on, so it reads the
+# client IP from X-Forwarded-For.
+#
+# The access log is not optional: the fail2ban `seerr` jail tails it (a failed sign-in is a POST to
+# /api/v1/auth/jellyfin answered 401, or /api/v1/auth/local answered 403).
+requests.rosurya.duckdns.org {
+	import geo_filter
+	import waf
+	import security_headers
+	import access_log seerr
+	reverse_proxy 10.0.0.64:5055   # Seerr runs on the HP (homelab pipeline)
+}

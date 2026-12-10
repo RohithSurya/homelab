@@ -21,6 +21,8 @@ http://*.home, http://*.lan {
 		adguard    adguard.home.rosurya.duckdns.org
 		router     router.home.rosurya.duckdns.org
 		jellyfin   jellyfin.rosurya.duckdns.org
+		requests   requests.rosurya.duckdns.org
+		seerr      requests.rosurya.duckdns.org
 		photos     immich.rosurya.duckdns.org
 		immich     immich.rosurya.duckdns.org
 		files      nextcloud.rosurya.duckdns.org

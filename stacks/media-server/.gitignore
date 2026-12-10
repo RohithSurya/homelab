@@ -16,6 +16,7 @@ shelfmark/
 bookbridge/
 storyteller/
 storyteller-models/
+seerr/
 
 # Compose backups
 docker-compose.yaml.bak.*
