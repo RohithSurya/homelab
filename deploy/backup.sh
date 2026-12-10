@@ -50,7 +50,7 @@ case $stack in
       --exclude=jellyfin/config/data/transcodes --exclude='*/logs' --exclude='*/log' \
       --exclude=audiobookshelf/metadata/cache --exclude=audiobookshelf/metadata/streams \
       --exclude=chaptarr/config/MediaCover --exclude=bookbridge/models --exclude=storyteller/tmp \
-      radarr sonarr prowlarr bazarr jellyfin media-bridge/config diun audiobookshelf chaptarr shelfmark bookbridge storyteller ;;
+      radarr sonarr prowlarr bazarr jellyfin media-bridge/config diun audiobookshelf chaptarr shelfmark bookbridge storyteller seerr ;;
   exposer)
     tarc exposer-state.tgz caddy/data fail2ban crowdsec/config ;;
   logging)

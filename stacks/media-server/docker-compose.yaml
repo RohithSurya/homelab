@@ -457,6 +457,39 @@ services:
       - ${DATA_ROOT:-./data}:/data               # same root as sonarr/radarr -> 1:1 path mapping
     restart: unless-stopped
 
+  # Seerr -- movie/show requests for family and friends (CLAUDE.md "Seerr"). They sign in with their
+  # Jellyfin account, browse, and request; Seerr adds the title to Radarr (root movies-2) / Sonarr and
+  # tells them when it is available. Public at requests.rosurya.duckdns.org via exposer's Caddy
+  # (+ fail2ban jail `seerr`). Off the VPN: it talks to TMDB, Jellyfin and the *arr APIs, never to an
+  # indexer. Host network like bazarr: Jellyfin and Radarr/Sonarr (published by gluetun) are all on
+  # 127.0.0.1. Users, requests and settings live in ./seerr/config (SQLite; backed up). The image runs
+  # as node (uid 1000) and has no init of its own; pre-up.sh creates the config dir as 1000.
+  seerr:
+    image: ghcr.io/seerr-team/seerr:v3.5.2
+    container_name: seerr
+    network_mode: host                           # listens on :5055 (all interfaces; the router forwards only 443)
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    labels:
+      - "autoheal=true"
+    environment:
+      - TZ=America/New_York
+      - PORT=5055
+      - LOG_LEVEL=info
+    volumes:
+      - ./seerr/config:/app/config
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:5055/api/v1/status"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging: *default-logging
+    restart: unless-stopped
+
   # Official image (this install ran lscr.io/linuxserver/jellyfin until 2026-08-27).
   # The two images lay /config out differently, and 10.12+ hard-aborts on the
   # mismatch ("Expected to find only .jellyfin-data but found marker for

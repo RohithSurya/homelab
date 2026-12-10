@@ -9,6 +9,10 @@
         # Jellyfin 12 disabled (it accepts only "Authorization: MediaBrowser Token=..."), and on
         # the error Homepage logs the full URL -- key included. Add it back once Homepage supports
         # the header form.
+    - Requests:
+        icon: jellyseerr.png
+        href: https://requests.rosurya.duckdns.org
+        description: Ask for a movie or show (Seerr)
     - Downloads:
         icon: mdi-download-network
         href: https://bridge.home.rosurya.duckdns.org

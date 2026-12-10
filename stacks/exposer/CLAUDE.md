@@ -267,6 +267,7 @@ stopping this one, or Caddy silently fails to bind and every vhost goes dark.
 | `immich.rosurya.duckdns.org` | `127.0.0.1:2283` | `../immich` |
 | `books.rosurya.duckdns.org` | `10.0.0.64:13378` (Audiobookshelf) | `../media-server` |
 | `storyteller.rosurya.duckdns.org` | `10.0.0.64:8001` (Storyteller read-along) | `../media-server` |
+| `requests.rosurya.duckdns.org` | `10.0.0.64:5055` (Seerr requests) | `../media-server` |
 
 ## fail2ban: the log-source coupling
 
@@ -287,6 +288,9 @@ application stacks (all mounts read-only):
   checks the password inside the server and always answers `POST /login` 200, so a wrong password is
   invisible at the proxy: the filter counts **every `POST /login` as an attempt** (jail `maxretry 8` /
   10 min) plus app logins answered `POST /api/v2/token` → `401`.
+- **seerr** → `caddy/logs/seerr.log` (the `requests` vhost), like immich: Caddy's JSON access log,
+  `POST /api/v1/auth/jellyfin` → `401` or `POST /api/v1/auth/local` → `403` (filter `seerr-caddy`, checked
+  against Seerr v3.5.2). A Seerr sign-in is a Jellyfin password check, so this guards those accounts too.
 - **nextcloud** → `/home/rosurya/next-cloud/data` (absolute host path). `remoteAddr` is the
   real client IP because that stack sets `TRUSTED_PROXIES=127.0.0.1`.
 
