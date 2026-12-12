@@ -154,7 +154,7 @@ services:
 
   minio:
     # Chainguard publishes only :latest; the digest pins it (Renovate bumps the digest).
-    image: cgr.dev/chainguard/minio:latest@sha256:db3f583fa49121942168bd6383a773b2cde3384c9a99bf7193560b9a0f3a28fd
+    image: cgr.dev/chainguard/minio:latest@sha256:8f5871e8b468f4495c6c25abd7823e8b41dd8e74eb3c6befc0447a22bcb24ad5
     container_name: langfuse-minio
     restart: unless-stopped
     entrypoint: sh
